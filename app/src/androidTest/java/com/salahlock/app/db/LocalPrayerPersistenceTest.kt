@@ -8,6 +8,7 @@ import com.salahlock.app.data.db.entity.OwnerIds
 import com.salahlock.app.data.model.PrayerName
 import com.salahlock.app.data.repository.EmergencyOverrideRepository
 import com.salahlock.app.data.repository.OverrideReason
+import com.salahlock.app.data.repository.PrayerCompletionResult
 import com.salahlock.app.data.repository.StreakRepository
 import com.salahlock.app.data.sync.ActiveOwnerProvider
 import kotlinx.coroutines.flow.first
@@ -39,7 +40,7 @@ class LocalPrayerPersistenceTest {
     fun setUp() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         db = Room.inMemoryDatabaseBuilder(ctx, AppDatabase::class.java).allowMainThreadQueries().build()
-        streakRepo = StreakRepository(db.prayerRecordDao(), db.streakDao())
+        streakRepo = StreakRepository(db)
         overrideRepo = EmergencyOverrideRepository(db.emergencyOverrideDao())
     }
 
@@ -85,5 +86,31 @@ class LocalPrayerPersistenceTest {
         streakRepo.recordVerification(today, PrayerName.FAJR) // idempotent upsert
         assertEquals(4, db.prayerRecordDao().getAll(OwnerIds.LOCAL).size)
         assertEquals(0, db.prayerRecordDao().getAll(OwnerIds.NONE).size)
+    }
+
+    @Test
+    fun duplicateCompletionIsExactlyOnceAndDoesNotRewriteTimestamp() = runBlocking {
+        val date = LocalDate.now().toString()
+        val first = streakRepo.recordVerification(date, PrayerName.ASR)
+        val persisted = db.prayerRecordDao().getRecord(OwnerIds.LOCAL, date, PrayerName.ASR.name)!!
+
+        val duplicate = streakRepo.recordVerification(date, PrayerName.ASR)
+        val afterDuplicate = db.prayerRecordDao().getRecord(OwnerIds.LOCAL, date, PrayerName.ASR.name)!!
+
+        assertEquals(PrayerCompletionResult.RECORDED, first)
+        assertEquals(PrayerCompletionResult.ALREADY_RECORDED, duplicate)
+        assertEquals(persisted.id, afterDuplicate.id)
+        assertEquals(persisted.timestampMs, afterDuplicate.timestampMs)
+        assertEquals(1, db.prayerRecordDao().getRecordsForDate(OwnerIds.LOCAL, date).size)
+    }
+
+    @Test
+    fun sunriseIsRejectedWithoutCreatingARecord() = runBlocking {
+        val date = LocalDate.now().toString()
+        assertEquals(
+            PrayerCompletionResult.INELIGIBLE,
+            streakRepo.recordVerification(date, PrayerName.SUNRISE),
+        )
+        assertNull(db.prayerRecordDao().getRecord(OwnerIds.LOCAL, date, PrayerName.SUNRISE.name))
     }
 }
