@@ -103,7 +103,7 @@ fun ProfileScreen(
             item {
                 SectionTitle("Settings")
                 CardGroup {
-                    SettingsRowItem(icon = Icons.Outlined.Verified, title = "Verification Settings", subtitle = "Method, confirmations, reminders", onClick = { onNavigate("settings/verification") })
+                    SettingsRowItem(icon = Icons.Outlined.Verified, title = "Verification Preferences", subtitle = "Swipe or text confirmation", onClick = { onNavigate("settings/verification") })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     SettingsRowItem(icon = Icons.Outlined.Palette, title = "Appearance Settings", subtitle = "Theme", onClick = { onNavigate("settings/appearance") })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
@@ -876,31 +876,49 @@ fun SettingsSection(state: ProfileUiState, viewModel: ProfileViewModel) {
 
 @Composable
 fun VerificationSection(state: ProfileUiState, viewModel: ProfileViewModel) {
-    SectionTitle("Verification")
+    SectionTitle("Verification Preferences")
+    Text(
+        "Choose how you want to confirm your daily Salah.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 12.dp),
+    )
     CardGroup {
         // Method selector
         Column(modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-            Text("Verification Method", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Spacer(Modifier.height(4.dp))
-            Text("How you confirm prayer before unlocking.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.height(12.dp))
+            data class MethodOption(val value: String, val title: String, val description: String, val icon: ImageVector)
             listOf(
-                "TEXT" to "Text",
-                "VOICE" to "Voice",
-                "ASK_EVERY_TIME" to "Ask Every Time",
-            ).forEach { (value, label) ->
+                MethodOption("SWIPE", "Swipe verification", "Complete three deliberate swipes to confirm your Salah.", Icons.Outlined.Swipe),
+                MethodOption("TEXT", "Text verification", "Type the required verification phrase to confirm your Salah.", Icons.Outlined.KeyboardAlt),
+            ).forEach { option ->
+                val selected = state.verificationMethod == option.value
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) EmeraldPrimary.copy(alpha = 0.10f) else Color.Transparent)
+                        .border(
+                            1.dp,
+                            if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
+                            RoundedCornerShape(16.dp),
+                        )
+                        .clickable { viewModel.setVerificationMethod(option.value) }
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    Icon(option.icon, contentDescription = null, tint = if (selected) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(option.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(option.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                     RadioButton(
-                        selected = state.verificationMethod == value,
-                        onClick = { viewModel.setVerificationMethod(value) },
+                        selected = selected,
+                        onClick = { viewModel.setVerificationMethod(option.value) },
                         colors = RadioButtonDefaults.colors(selectedColor = EmeraldPrimary),
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
+                Spacer(Modifier.height(10.dp))
             }
         }
 
@@ -1052,7 +1070,7 @@ fun SettingsSubPage(
 
 @Composable
 fun VerificationSettingsScreen(onBack: () -> Unit) =
-    SettingsSubPage("Verification", onBack) { state, vm -> VerificationSection(state, vm) }
+    SettingsSubPage("Verification Preferences", onBack) { state, vm -> VerificationSection(state, vm) }
 
 @Composable
 fun AppearanceSettingsScreen(onBack: () -> Unit) =

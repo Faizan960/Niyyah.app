@@ -865,7 +865,7 @@ private fun VerificationMethodStep(onComplete: () -> Unit) {
     val context = LocalContext.current
     val app = context.applicationContext as SalahLockApplication
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableStateOf(VerificationMethod.ASK_EVERY_TIME) }
+    var selected by remember { mutableStateOf(VerificationMethod.SWIPE) }
     var saving by remember { mutableStateOf(false) }
 
     Column(
@@ -889,16 +889,12 @@ private fun VerificationMethodStep(onComplete: () -> Unit) {
         )
         Spacer(Modifier.height(28.dp))
 
-        VerificationOption("Ask Every Time", "Pick text or voice each time", selected == VerificationMethod.ASK_EVERY_TIME) {
-            selected = VerificationMethod.ASK_EVERY_TIME
+        VerificationOption("Swipe verification", "Complete three deliberate swipes", selected == VerificationMethod.SWIPE) {
+            selected = VerificationMethod.SWIPE
         }
         Spacer(Modifier.height(12.dp))
-        VerificationOption("Type", "Type a short affirmation", selected == VerificationMethod.TEXT) {
+        VerificationOption("Text verification", "Type the required confirmation phrase", selected == VerificationMethod.TEXT) {
             selected = VerificationMethod.TEXT
-        }
-        Spacer(Modifier.height(12.dp))
-        VerificationOption("Voice", "Say your confirmation aloud", selected == VerificationMethod.VOICE) {
-            selected = VerificationMethod.VOICE
         }
 
         Spacer(Modifier.weight(1f))

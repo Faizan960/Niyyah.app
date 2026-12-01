@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import com.salahlock.app.verification.VerificationMethod
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_prefs")
 
@@ -338,7 +339,12 @@ class UserPreferences(private val context: Context) {
 
     // --- Sprint E: Verification Preferences ---
     val verificationMethod: Flow<String> = context.dataStore.data
-        .map { it[KEY_VERIFICATION_METHOD] ?: "ASK_EVERY_TIME" }
+        .map { values ->
+            VerificationMethod.resolve(
+                persistedValue = values[KEY_VERIFICATION_METHOD],
+                onboardingDone = values[KEY_ONBOARDING_DONE] ?: false,
+            ).name
+        }
 
     val verificationConfirmCount: Flow<Int> = context.dataStore.data
         .map { it[KEY_VERIFICATION_CONFIRM_COUNT] ?: 3 }

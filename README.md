@@ -24,9 +24,9 @@ It is **not** merely a prayer app. It is **not** a productivity app. It is **not
 
 ### ✅ Prayer Verification
 A single, unified flow to gently confirm you've prayed before the lock lifts. Choose your preferred method:
-- **Voice** — speech recognition with fuzzy matching, tolerant of reasonable mis-transcriptions.
-- **Typing** — type a short confirmation.
-- Clear success and try-again states, with configurable confirmation behavior.
+- **Swipe** — complete three deliberate rightward swipes: Pause, Reflect, and Confirm.
+- **Text** — type the prayer-specific confirmation phrase using the existing validation safeguards.
+- Completion is recorded locally in Room only after successful verification and remains available offline.
 
 ### 🕋 Prayer Times & Qibla
 - **GPS-based prayer times** with offline caching, so times remain available without a network connection.

@@ -56,7 +56,7 @@ data class ProfileUiState(
     val autoBackupFrequency: String = "DISABLED",
 
     // Sprint E — verification preferences
-    val verificationMethod: String = "ASK_EVERY_TIME",
+    val verificationMethod: String = "SWIPE",
     val verificationConfirmCount: Int = 3,
     val reminderQuranEnabled: Boolean = true,
     val reminderHadithEnabled: Boolean = true,
