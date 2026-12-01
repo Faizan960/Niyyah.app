@@ -10,20 +10,20 @@ import org.junit.Test
 class SwipeVerificationReducerTest {
     private fun initial() = SwipeVerificationReducer.initial(PrayerName.ASR)
 
-    @Test fun initialStateIsPauseWithNoProgress() {
+    @Test fun initialStateIsRememberWithNoProgress() {
         val state = initial()
-        assertEquals(SwipeVerificationStage.PAUSE, state.stage)
+        assertEquals(SwipeVerificationStage.REMEMBER, state.stage)
         assertEquals(0, state.completedSwipes)
         assertEquals(0f, state.progress)
     }
 
     @Test fun threeAcceptedSwipesAdvanceInOrderAndRequestSubmission() {
         val reflect = SwipeVerificationReducer.acceptSwipe(initial())
-        assertEquals(SwipeVerificationStage.REFLECT, reflect.stage)
+        assertEquals(SwipeVerificationStage.RECOGNISE, reflect.stage)
         assertEquals(1, reflect.completedSwipes)
 
         val confirm = SwipeVerificationReducer.acceptSwipe(reflect)
-        assertEquals(SwipeVerificationStage.CONFIRM, confirm.stage)
+        assertEquals(SwipeVerificationStage.REAFFIRM, confirm.stage)
         assertEquals(2, confirm.completedSwipes)
 
         val submitting = SwipeVerificationReducer.acceptSwipe(confirm)
@@ -47,7 +47,7 @@ class SwipeVerificationReducerTest {
     @Test fun failedSubmissionDoesNotClaimSuccessAndCanRetrySafely() {
         val submitting = (1..3).fold(initial()) { state, _ -> SwipeVerificationReducer.acceptSwipe(state) }
         val failed = SwipeVerificationReducer.submissionFailed(submitting, "database unavailable")
-        assertEquals(SwipeVerificationStage.CONFIRM, failed.stage)
+        assertEquals(SwipeVerificationStage.REAFFIRM, failed.stage)
         assertFalse(failed.isSubmitting)
         assertEquals(3, failed.completedSwipes)
         assertEquals("database unavailable", failed.errorMessage)

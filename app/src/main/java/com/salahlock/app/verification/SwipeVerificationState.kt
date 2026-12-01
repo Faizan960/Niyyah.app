@@ -4,9 +4,9 @@ import com.salahlock.app.data.model.PrayerName
 
 enum class SwipeVerificationStage {
     IDLE,
-    PAUSE,
-    REFLECT,
-    CONFIRM,
+    REMEMBER,
+    RECOGNISE,
+    REAFFIRM,
     SUBMITTING,
     COMPLETED,
     CANCELLED,
@@ -14,7 +14,7 @@ enum class SwipeVerificationStage {
 
 data class SwipeVerificationState(
     val prayer: PrayerName,
-    val stage: SwipeVerificationStage = SwipeVerificationStage.PAUSE,
+    val stage: SwipeVerificationStage = SwipeVerificationStage.REMEMBER,
     val completedSwipes: Int = 0,
     val isSubmitting: Boolean = false,
     val errorMessage: String? = null,
@@ -37,8 +37,8 @@ object SwipeVerificationReducer {
 
         val completed = (state.completedSwipes + 1).coerceAtMost(SwipeVerificationState.REQUIRED_SWIPES)
         return when (completed) {
-            1 -> state.copy(stage = SwipeVerificationStage.REFLECT, completedSwipes = completed, errorMessage = null)
-            2 -> state.copy(stage = SwipeVerificationStage.CONFIRM, completedSwipes = completed, errorMessage = null)
+            1 -> state.copy(stage = SwipeVerificationStage.RECOGNISE, completedSwipes = completed, errorMessage = null)
+            2 -> state.copy(stage = SwipeVerificationStage.REAFFIRM, completedSwipes = completed, errorMessage = null)
             else -> state.copy(
                 stage = SwipeVerificationStage.SUBMITTING,
                 completedSwipes = completed,
@@ -57,13 +57,13 @@ object SwipeVerificationReducer {
 
     fun submissionFailed(state: SwipeVerificationState, message: String): SwipeVerificationState =
         if (state.stage == SwipeVerificationStage.CANCELLED) state else state.copy(
-            stage = SwipeVerificationStage.CONFIRM,
+            stage = SwipeVerificationStage.REAFFIRM,
             isSubmitting = false,
             errorMessage = message,
         )
 
     fun retrySubmission(state: SwipeVerificationState): SwipeVerificationState =
-        if (state.stage == SwipeVerificationStage.CONFIRM &&
+        if (state.stage == SwipeVerificationStage.REAFFIRM &&
             state.completedSwipes == SwipeVerificationState.REQUIRED_SWIPES &&
             state.errorMessage != null
         ) {

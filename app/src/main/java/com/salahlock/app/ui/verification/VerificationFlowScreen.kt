@@ -12,14 +12,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.KeyboardAlt
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -52,12 +57,15 @@ fun VerificationFlowScreen(
     swipeState: SwipeVerificationState,
     submissionState: VerificationSubmissionState,
     submissionError: String?,
+    hapticEvent: VerificationHapticEvent?,
     onSwipeAccepted: () -> Unit,
+    onHapticConsumed: (Long) -> Unit,
     onSubmit: () -> Unit,
     onRetry: () -> Unit,
     onCompleted: () -> Unit,
     onBack: () -> Unit,
 ) {
+    VerificationHapticEffect(event = hapticEvent, onConsumed = onHapticConsumed)
     val effective = verificationMethod
     val reminder = remember {
         ReminderRepository.getRandom(reminderQuran, reminderHadith, reminderReflection)
@@ -386,12 +394,14 @@ fun VerificationSuccessScreen(
     prayer: PrayerName,
     onDismiss: () -> Unit,
 ) {
-    val scale = remember { Animatable(0.7f) }
+    val reducedMotion = reducedMotionEnabled()
+    val scale = remember { Animatable(if (reducedMotion) 1f else 0.82f) }
+    var textVisible by remember { mutableStateOf(reducedMotion) }
     LaunchedEffect(Unit) {
-        scale.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(250),
-        )
+        if (!reducedMotion) {
+            scale.animateTo(targetValue = 1f, animationSpec = tween(300))
+            textVisible = true
+        }
         delay(2000L)
         onDismiss()
     }
@@ -399,45 +409,93 @@ fun VerificationSuccessScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .background(FocusedVerificationColors.Background)
             .padding(horizontal = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         Spacer(Modifier.weight(1f))
 
-        // Check circle
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("completion_progress")
+                .semantics { stateDescription = "3 of 3 swipes completed" },
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            repeat(3) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(6.dp)
+                        .clip(CircleShape)
+                        .background(FocusedVerificationColors.Glow),
+                )
+            }
+        }
+
+        Spacer(Modifier.height(48.dp))
+
+        // Restrained shield/check acknowledgement.
         Box(
             modifier = Modifier
                 .scale(scale.value)
-                .size(100.dp)
-                .background(EmeraldPrimary, CircleShape),
+                .size(112.dp)
+                .shadow(
+                    elevation = if (reducedMotion) 0.dp else 14.dp,
+                    shape = CircleShape,
+                    ambientColor = FocusedVerificationColors.Glow.copy(alpha = 0.45f),
+                    spotColor = FocusedVerificationColors.Glow.copy(alpha = 0.45f),
+                )
+                .background(FocusedVerificationColors.CardSurface, CircleShape)
+                .border(1.dp, FocusedVerificationColors.Glow.copy(alpha = 0.65f), CircleShape),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                Icons.Rounded.Check,
+                Icons.Rounded.Shield,
                 contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(56.dp),
+                tint = FocusedVerificationColors.Primary,
+                modifier = Modifier.size(72.dp),
+            )
+            Icon(
+                Icons.Rounded.Check,
+                contentDescription = "Salah recorded successfully",
+                tint = FocusedVerificationColors.PrimaryText,
+                modifier = Modifier.size(36.dp),
             )
         }
 
         Spacer(Modifier.height(32.dp))
 
-        Text(
-            text = "Alhamdulillah",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            text = "${prayer.displayName} verified\nYour Salah has been recorded. Keep building consistency.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-        )
+        AnimatedVisibility(
+            visible = textVisible,
+            enter = if (reducedMotion) EnterTransition.None else fadeIn(tween(220)),
+            exit = ExitTransition.None,
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "Alhamdulillah",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = FocusedVerificationColors.PrimaryText,
+                )
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = "${prayer.displayName} verified",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = FocusedVerificationColors.Accent,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Your Salah has been recorded.",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = FocusedVerificationColors.SecondaryText,
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
 
         Spacer(Modifier.weight(1f))
 
@@ -445,7 +503,7 @@ fun VerificationSuccessScreen(
             Text(
                 "Continue",
                 style = MaterialTheme.typography.titleMedium,
-                color = EmeraldPrimary,
+                color = FocusedVerificationColors.Accent,
                 fontWeight = FontWeight.SemiBold,
             )
         }

@@ -8,11 +8,15 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.salahlock.app.data.model.PrayerName
 import com.salahlock.app.ui.verification.SwipeVerificationScreen
+import com.salahlock.app.ui.verification.VerificationSuccessScreen
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +29,13 @@ class SwipeVerificationScreenTest {
     fun prayerAndInitialProgressRender() {
         render()
         compose.onNodeWithTag("swipe_step_text").assertTextEquals("Step 1 of 3")
+        compose.onNodeWithText("Have you prayed Maghrib?").assertExists()
+        compose.onNodeWithText("Remember").assertExists()
+        compose.onNodeWithText("Bring to mind the Salah you are confirming.").assertExists()
+        assertTrue(
+            compose.onNodeWithTag("swipe_verification_control")
+                .fetchSemanticsNode().config.contains(SemanticsActions.CustomActions)
+        )
     }
 
     @Test
@@ -47,6 +58,23 @@ class SwipeVerificationScreenTest {
             )
         }
         compose.onNodeWithTag("swipe_step_text").assertTextEquals("Step 2 of 3")
+        compose.onNodeWithText("Recognise").assertExists()
+    }
+
+    @Test
+    fun ambientCompletionRendersCommittedPrayerContent() {
+        compose.setContent {
+            MaterialTheme {
+                VerificationSuccessScreen(
+                    prayer = PrayerName.ISHA,
+                    onDismiss = {},
+                )
+            }
+        }
+        compose.onNodeWithTag("completion_progress").assertExists()
+        compose.onNodeWithText("Alhamdulillah").assertExists()
+        compose.onNodeWithText("Isha verified").assertExists()
+        compose.onNodeWithText("Your Salah has been recorded.").assertExists()
     }
 
     private fun render() {

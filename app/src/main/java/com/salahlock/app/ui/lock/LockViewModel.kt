@@ -10,6 +10,8 @@ import com.salahlock.app.data.repository.OverrideResult
 import com.salahlock.app.data.repository.PrayerCompletionResult
 import com.salahlock.app.verification.SwipeVerificationReducer
 import com.salahlock.app.verification.SwipeVerificationState
+import com.salahlock.app.verification.VerificationHapticEvent
+import com.salahlock.app.verification.VerificationHapticKind
 import com.salahlock.app.verification.VerificationMethod
 import com.salahlock.app.verification.VerificationMethod.Companion.fromString
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +41,8 @@ data class LockUiState(
     val sessionInitialized: Boolean = false,
     val verificationPreferencesLoaded: Boolean = false,
     val verificationSessionStarted: Boolean = false,
+    val pendingHapticEvents: List<VerificationHapticEvent> = emptyList(),
+    val hapticEventSequence: Long = 0L,
 )
 
 class LockViewModel(application: Application) : AndroidViewModel(application) {
@@ -61,6 +65,7 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
                     submissionError = null,
                     sessionInitialized = true,
                     verificationSessionStarted = false,
+                    pendingHapticEvents = emptyList(),
                 )
             } else {
                 current.copy(lockEndMs = lockEndMs)
@@ -132,10 +137,18 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
 
             val next = SwipeVerificationReducer.acceptSwipe(current.swipeVerification)
             shouldSubmit = !current.swipeVerification.isSubmitting && next.isSubmitting
+            val hapticKind = if (next.completedSwipes > current.swipeVerification.completedSwipes) {
+                VerificationHapticKind.forAcceptedSwipe(current.swipeVerification.completedSwipes)
+            } else null
+            val nextSequence = if (hapticKind != null) current.hapticEventSequence + 1 else current.hapticEventSequence
             current.copy(
                 swipeVerification = next,
                 submissionState = if (shouldSubmit) VerificationSubmissionState.SUBMITTING else current.submissionState,
                 submissionError = null,
+                pendingHapticEvents = if (hapticKind != null) {
+                    current.pendingHapticEvents + VerificationHapticEvent(nextSequence, hapticKind)
+                } else current.pendingHapticEvents,
+                hapticEventSequence = nextSequence,
             )
         }
         if (shouldSubmit) persistCurrentPrayer()
@@ -185,7 +198,14 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
                 submissionState = VerificationSubmissionState.CANCELLED,
                 submissionError = null,
                 verificationSessionStarted = false,
+                pendingHapticEvents = emptyList(),
             )
+        }
+    }
+
+    fun consumeHapticEvent(eventId: Long) {
+        _state.update { current ->
+            current.copy(pendingHapticEvents = current.pendingHapticEvents.filterNot { it.id == eventId })
         }
     }
 
@@ -203,10 +223,16 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
                     } else if (result == PrayerCompletionResult.INELIGIBLE) {
                         completionFailed(current, "This prayer is not eligible for verification.")
                     } else {
+                        val eventSequence = current.hapticEventSequence + 1
                         current.copy(
                             swipeVerification = SwipeVerificationReducer.submissionSucceeded(current.swipeVerification),
                             submissionState = VerificationSubmissionState.SUCCESS,
                             submissionError = null,
+                            pendingHapticEvents = current.pendingHapticEvents + VerificationHapticEvent(
+                                id = eventSequence,
+                                kind = VerificationHapticKind.SUCCESS,
+                            ),
+                            hapticEventSequence = eventSequence,
                         )
                     }
                 }

@@ -82,7 +82,9 @@ class PrayerVerificationActivity : ComponentActivity() {
                     swipeState = state.swipeVerification,
                     submissionState = state.submissionState,
                     submissionError = state.submissionError,
+                    hapticEvent = state.pendingHapticEvents.firstOrNull(),
                     onSwipeAccepted = viewModel::onSwipeAccepted,
+                    onHapticConsumed = viewModel::consumeHapticEvent,
                     onSubmit = viewModel::submitVerification,
                     onRetry = viewModel::retryVerification,
                     onCompleted = {
