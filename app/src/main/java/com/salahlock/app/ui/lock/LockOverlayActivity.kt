@@ -10,18 +10,16 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.lifecycleScope
 import com.salahlock.app.data.model.PrayerName
 import com.salahlock.app.service.UsageStatsPollingService
 import com.salahlock.app.theme.SalahLockTheme
 import com.salahlock.app.theme.ThemeMode
 import com.salahlock.app.ui.verification.VerificationFlowScreen
-import kotlinx.coroutines.launch
 
 /**
  * The full-screen lock overlay shown when a blacklisted app is detected.
  *
- * Production verification is handled by [VerificationFlowScreen] (text / voice).
+ * Production verification is handled by [VerificationFlowScreen] (swipe / text).
  */
 class LockOverlayActivity : ComponentActivity() {
 
@@ -82,18 +80,23 @@ class LockOverlayActivity : ComponentActivity() {
                         reminderQuran = state.reminderQuran,
                         reminderHadith = state.reminderHadith,
                         reminderReflection = state.reminderReflection,
-                        currentStreak = state.currentStreak,
-                        onSuccess = {
-                            lifecycleScope.launch {
-                                viewModel.recordPrayerCompleted()
-                                finish()
-                            }
+                        swipeState = state.swipeVerification,
+                        submissionState = state.submissionState,
+                        submissionError = state.submissionError,
+                        onSwipeAccepted = viewModel::onSwipeAccepted,
+                        onSubmit = viewModel::submitVerification,
+                        onRetry = viewModel::retryVerification,
+                        onCompleted = { finish() },
+                        onBack = {
+                            viewModel.cancelVerification()
+                            inVerification = false
                         },
-                        onBack = { inVerification = false },
                     )
                 } else {
                     LockOverlayScreen(
-                        onVerifyPrayer = { inVerification = true },
+                        onVerifyPrayer = {
+                            if (viewModel.startVerificationSession()) inVerification = true
+                        },
                         onOverrideGranted = { finish() },
                         onLockExpired = { finish() },
                         viewModel = viewModel,

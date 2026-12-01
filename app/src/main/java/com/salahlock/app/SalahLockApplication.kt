@@ -101,7 +101,7 @@ class SalahLockApplication : Application(), Configuration.Provider {
         }
     }
     val streakRepository by lazy {
-        StreakRepository(database.prayerRecordDao(), database.streakDao())
+        StreakRepository(database)
     }
     val blacklistRepository by lazy {
         AppBlacklistRepository(this, database.appBlacklistDao())

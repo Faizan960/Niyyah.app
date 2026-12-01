@@ -27,19 +27,19 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.salahlock.app.data.model.PrayerName
 import com.salahlock.app.theme.*
+import com.salahlock.app.ui.lock.VerificationSubmissionState
 import com.salahlock.app.verification.*
 import kotlinx.coroutines.delay
 
-private enum class VerificationStep { REMINDER, SELECTION, TEXT, VOICE, SUCCESS }
+private enum class VerificationStep { REMINDER, SELECTION, SWIPE, TEXT, VOICE, SUCCESS }
 
 /**
  * Full-screen verification flow.
  *
- * State machine: REMINDER → SELECTION (if ASK_EVERY_TIME) → TEXT or VOICE → SUCCESS
+ * Swipe uses one three-stage screen. Text retains its existing reminder and phrase flow.
  *
  * Shown inside [LockOverlayActivity] when the user taps "I Have Prayed".
- * [onSuccess] is called after the success screen auto-dismisses — the Activity
- * then calls [LockViewModel.recordPrayerCompleted] and finishes.
+ * The success screen is reachable only after LockViewModel reports a committed Room write.
  */
 @Composable
 fun VerificationFlowScreen(
@@ -49,8 +49,13 @@ fun VerificationFlowScreen(
     reminderQuran: Boolean,
     reminderHadith: Boolean,
     reminderReflection: Boolean,
-    currentStreak: Int,
-    onSuccess: () -> Unit,
+    swipeState: SwipeVerificationState,
+    submissionState: VerificationSubmissionState,
+    submissionError: String?,
+    onSwipeAccepted: () -> Unit,
+    onSubmit: () -> Unit,
+    onRetry: () -> Unit,
+    onCompleted: () -> Unit,
     onBack: () -> Unit,
 ) {
     val effective = verificationMethod
@@ -60,12 +65,13 @@ fun VerificationFlowScreen(
     // BM-VERIFY-004 — one universal phrase for this session, personalised to the
     // prayer being confirmed ("I prayed my Asr"). Same phrase for text and voice.
     val phrase = remember(prayer) { VerificationPhraseProvider.phraseFor(prayer.displayName) }
-    var step by remember { mutableStateOf(VerificationStep.REMINDER) }
+    var step by remember(effective, prayer) {
+        mutableStateOf(if (effective == VerificationMethod.SWIPE) VerificationStep.SWIPE else VerificationStep.REMINDER)
+    }
     var chosenMethod by remember { mutableStateOf<VerificationMethod?>(null) }
 
-    val resolvedMethod: VerificationMethod = when (effective) {
-        VerificationMethod.ASK_EVERY_TIME -> chosenMethod ?: VerificationMethod.TEXT
-        else -> effective
+    LaunchedEffect(submissionState) {
+        if (submissionState == VerificationSubmissionState.SUCCESS) step = VerificationStep.SUCCESS
     }
 
     Box(
@@ -87,6 +93,7 @@ fun VerificationFlowScreen(
                     reminder = reminder,
                     onContinue = {
                         step = when (effective) {
+                            VerificationMethod.SWIPE -> VerificationStep.SWIPE
                             VerificationMethod.TEXT -> VerificationStep.TEXT
                             VerificationMethod.VOICE -> VerificationStep.VOICE
                             else -> VerificationStep.SELECTION
@@ -101,10 +108,20 @@ fun VerificationFlowScreen(
                     onBack = { step = VerificationStep.REMINDER },
                 )
 
+                VerificationStep.SWIPE -> SwipeVerificationScreen(
+                    state = swipeState,
+                    onSwipeAccepted = onSwipeAccepted,
+                    onRetry = onRetry,
+                    onBack = onBack,
+                )
+
                 VerificationStep.TEXT -> TextVerificationScreen(
                     confirmCount = confirmCount,
                     phrase = phrase,
-                    onSuccess = { step = VerificationStep.SUCCESS },
+                    isSubmitting = submissionState == VerificationSubmissionState.SUBMITTING,
+                    submissionError = submissionError,
+                    onSuccess = onSubmit,
+                    onRetry = onRetry,
                     onBack = {
                         step = if (effective == VerificationMethod.ASK_EVERY_TIME)
                             VerificationStep.SELECTION else VerificationStep.REMINDER
@@ -114,7 +131,7 @@ fun VerificationFlowScreen(
                 VerificationStep.VOICE -> VoiceVerificationScreen(
                     confirmCount = confirmCount,
                     phrase = phrase,
-                    onSuccess = { step = VerificationStep.SUCCESS },
+                    onSuccess = onSubmit,
                     onBack = {
                         step = if (effective == VerificationMethod.ASK_EVERY_TIME)
                             VerificationStep.SELECTION else VerificationStep.REMINDER
@@ -124,8 +141,7 @@ fun VerificationFlowScreen(
 
                 VerificationStep.SUCCESS -> VerificationSuccessScreen(
                     prayer = prayer,
-                    currentStreak = currentStreak,
-                    onDismiss = onSuccess,
+                    onDismiss = onCompleted,
                 )
             }
         }
@@ -368,14 +384,13 @@ private fun VerificationOptionCard(
 @Composable
 fun VerificationSuccessScreen(
     prayer: PrayerName,
-    currentStreak: Int,
     onDismiss: () -> Unit,
 ) {
     val scale = remember { Animatable(0.7f) }
     LaunchedEffect(Unit) {
         scale.animateTo(
             targetValue = 1f,
-            animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+            animationSpec = tween(250),
         )
         delay(2000L)
         onDismiss()
@@ -409,7 +424,7 @@ fun VerificationSuccessScreen(
         Spacer(Modifier.height(32.dp))
 
         Text(
-            text = "Prayer Verified",
+            text = "Alhamdulillah",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onBackground,
@@ -418,40 +433,11 @@ fun VerificationSuccessScreen(
         Spacer(Modifier.height(12.dp))
 
         Text(
-            text = "May Allah accept your ${prayer.displayName} prayer.",
+            text = "${prayer.displayName} verified\nYour Salah has been recorded. Keep building consistency.",
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
-
-        Spacer(Modifier.height(36.dp))
-
-        // Streak card
-        if (currentStreak > 0) {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = ElevatedSurface,
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 40.dp, vertical = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "CURRENT STREAK",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MutedSage,
-                        letterSpacing = 1.5.sp,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "$currentStreak Days",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = GoldAccent,
-                    )
-                }
-            }
-        }
 
         Spacer(Modifier.weight(1f))
 

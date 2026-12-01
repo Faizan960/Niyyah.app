@@ -39,7 +39,10 @@ import com.salahlock.app.verification.VerificationPhraseProvider
 fun TextVerificationScreen(
     confirmCount: Int,
     phrase: String,
+    isSubmitting: Boolean,
+    submissionError: String?,
     onSuccess: () -> Unit,
+    onRetry: () -> Unit,
     onBack: () -> Unit,
 ) {
     val total = remember(confirmCount) { confirmCount.coerceAtLeast(1) }
@@ -134,6 +137,7 @@ fun TextVerificationScreen(
                 )
             },
             singleLine = true,
+            enabled = !isSubmitting,
             isError = showError,
             supportingText = if (showError) {
                 { Text("Almost there — type the full phrase above, including the prayer name.", color = MaterialTheme.colorScheme.error) }
@@ -152,10 +156,20 @@ fun TextVerificationScreen(
 
         Spacer(Modifier.height(16.dp))
 
+        if (submissionError != null) {
+            Text(
+                submissionError,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(10.dp))
+        }
+
         Button(
-            onClick = ::submit,
+            onClick = if (submissionError != null) onRetry else ::submit,
             modifier = Modifier.fillMaxWidth().height(56.dp),
-            enabled = inputText.isNotBlank(),
+            enabled = !isSubmitting && (submissionError != null || inputText.isNotBlank()),
             shape = RoundedCornerShape(20.dp),
             colors = ButtonDefaults.buttonColors(
                 containerColor = EmeraldPrimary,
@@ -165,7 +179,12 @@ fun TextVerificationScreen(
             ),
         ) {
             Text(
-                text = if (currentAttempt + 1 < total) "Confirm (${currentAttempt + 1}/$total)" else "Complete",
+                text = when {
+                    isSubmitting -> "Recording…"
+                    submissionError != null -> "Try again"
+                    currentAttempt + 1 < total -> "Confirm (${currentAttempt + 1}/$total)"
+                    else -> "Complete"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -173,7 +192,7 @@ fun TextVerificationScreen(
 
         Spacer(Modifier.weight(0.5f))
 
-        TextButton(onClick = onBack) {
+        TextButton(onClick = onBack, enabled = !isSubmitting) {
             Text(
                 "← Back",
                 style = MaterialTheme.typography.bodyMedium,

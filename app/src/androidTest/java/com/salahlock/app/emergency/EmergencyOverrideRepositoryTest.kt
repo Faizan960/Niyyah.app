@@ -99,7 +99,7 @@ class EmergencyOverrideRepositoryTest {
     @Test
     fun existingVerifiedPrayerIsNeverDowngraded() = runBlocking {
         val streakRepo = com.salahlock.app.data.repository.StreakRepository(
-            db.prayerRecordDao(), db.streakDao(),
+            db,
         )
         streakRepo.recordVerification("2026-11-19", PrayerName.FAJR)
 

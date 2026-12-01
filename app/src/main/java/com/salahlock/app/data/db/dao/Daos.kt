@@ -24,6 +24,10 @@ interface PrayerRecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(record: PrayerRecord)
 
+    /** Conflict-safe completion insert; the natural unique index is the final idempotency guard. */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(record: PrayerRecord): Long
+
     @Query("SELECT * FROM prayer_records WHERE ownerId = :owner AND date >= :fromDate ORDER BY date DESC LIMIT 150")
     suspend fun getRecentRecords(owner: String, fromDate: String): List<PrayerRecord>
 
