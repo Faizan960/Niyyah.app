@@ -34,6 +34,13 @@ class DailyPrayersBoundaryTest {
     }
 
     @Test
+    fun sunriseClosesFajrAndLeavesGapUntilDhuhr() {
+        assertTrue(prayers.isWithinWindow(PrayerName.FAJR, day.atTime(6, 14, 59)))
+        assertFalse(prayers.isWithinWindow(PrayerName.FAJR, day.atTime(6, 15)))
+        assertNull(prayers.currentPrayer(day.atTime(10, 0)))
+    }
+
+    @Test
     fun afterIsha_usesTomorrowFajrAcrossMidnight() {
         val tomorrowFajr = day.plusDays(1).atTime(5, 1)
         assertNull(prayers.nextPrayer(day.atTime(23, 59)))

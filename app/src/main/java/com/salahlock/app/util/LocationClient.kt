@@ -10,6 +10,7 @@ import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.CancellationException
 
 class LocationClient(private val context: Context) {
     private val fusedLocationClient: FusedLocationProviderClient = 
@@ -28,14 +29,18 @@ class LocationClient(private val context: Context) {
             return null
         }
 
+        val cancellationTokenSource = CancellationTokenSource()
         return try {
-            val cancellationTokenSource = CancellationTokenSource()
             fusedLocationClient.getCurrentLocation(
-                Priority.PRIORITY_HIGH_ACCURACY,
+                if (hasFine) Priority.PRIORITY_HIGH_ACCURACY else Priority.PRIORITY_BALANCED_POWER_ACCURACY,
                 cancellationTokenSource.token
             ).await()
-        } catch (e: Exception) {
+        } catch (error: CancellationException) {
+            throw error
+        } catch (_: Exception) {
             null
+        } finally {
+            cancellationTokenSource.cancel()
         }
     }
 }

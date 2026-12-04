@@ -40,11 +40,18 @@ import com.salahlock.app.data.db.entity.PrayerRecord
 import com.salahlock.app.data.db.entity.LocalMasjidEntity
 import com.salahlock.app.data.model.DailyPrayers
 import com.salahlock.app.data.model.PrayerName
-import com.salahlock.app.data.model.PrayerSource
-import com.salahlock.app.data.model.PrayerTime
+import com.salahlock.app.alarm.LockTriggerMode
+import com.salahlock.app.alarm.SalahLockSchedule
+import com.salahlock.app.alarm.savedJamaat
+import com.salahlock.app.data.model.PrayerCalculationConfig
+import com.salahlock.app.data.model.PrayerWindow
 import com.salahlock.app.theme.*
-import java.time.Duration
-import java.time.LocalDateTime
+import com.salahlock.app.ui.masjid.invalidJamaatPrayers
+import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
+import androidx.compose.runtime.saveable.rememberSaveable
 import java.time.format.DateTimeFormatter
 
 /**
@@ -57,7 +64,7 @@ import java.time.format.DateTimeFormatter
  *   Actions (Qibla · Azkar · Bookmarks · Masjid)  →  Local Masjid card.
  *
  * All prayer/verification/location/identity values come from [HomeViewModel];
- * only static labels are hardcoded. System-state warnings (offline, location,
+ * only static labels are hardcoded. System-state warnings (location,
  * battery, lock, pause) render as hairline cards beneath the primary content.
  */
 @Composable
@@ -67,49 +74,68 @@ fun HomeScreen(
     onNavigateToAzkar: () -> Unit,
     onNavigateToBookmarks: () -> Unit,
     onNavigateToLocalMasjid: () -> Unit,
+    onNavigateToPrayerSettings: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
 
-    val locationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions()
-    ) { permissions ->
-        if (permissions.entries.any { it.value }) viewModel.triggerLocationFetch()
-    }
-
-    // BM-HOME-PRAYER-UX — voluntary verification reuses the canonical VerificationFlow
-    // via PrayerVerificationActivity. Completion arrives back through the prayer-records
-    // Flow (todayRecords), so Home refreshes with no manual result handling.
     val verifyLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { /* no-op — todayRecords Flow updates the UI on return */ }
-    val launchVerify: (PrayerName) -> Unit = { prayer ->
+        ActivityResultContracts.StartActivityForResult()
+    ) { /* Prayer records update through Room. */ }
+    val launchVerify: (PrayerWindow) -> Unit = { window ->
         verifyLauncher.launch(
-            com.salahlock.app.ui.verification.PrayerVerificationActivity.intent(context, prayer)
+            com.salahlock.app.ui.verification.PrayerVerificationActivity.intent(
+                context, window.name, window.date,
+            )
         )
     }
 
-    var sheetPrayer by remember { mutableStateOf<PrayerName?>(null) }
-    var showSourceSheet by remember { mutableStateOf(false) }
+    var sheetPrayer by rememberSaveable { mutableStateOf<PrayerName?>(null) }
+    var showTimetable by rememberSaveable { mutableStateOf(false) }
+    var sheetDate by rememberSaveable { mutableStateOf<String?>(null) }
+    val openPrayer: (DailyPrayers, PrayerName) -> Unit = { day, name ->
+        sheetDate = day.date
+        sheetPrayer = name
+    }
 
-    val now = LocalDateTime.now()
-    val daily = state.todayPrayers
-    // The prayer currently "in play" (adhan called, before the next one starts).
-    val currentPrayer = daily?.currentPrayer(now)
-    val inWindow = currentPrayer != null &&
-        daily?.isWithinWindow(currentPrayer.name, now) == true
-    val currentVerified = currentPrayer?.let {
-        state.todayRecords[it.name]?.verified
-    } == true
-    // The prayer the hero CTA verifies: the ongoing in-window prayer, only while
-    // unverified. Never a future prayer — so a next-prayer countdown of 1h can't be
-    // "verified" early.
-    val verifiablePrayer = if (inWindow && !currentVerified) currentPrayer else null
-    val isLocalMasjidSchedule =
-        state.prayerSource == PrayerSource.LOCAL_MASJID && state.localMasjidConfigured
-
+    val now = Instant.ofEpochMilli(state.currentTimeMs)
+    val today = LocalDate.parse(state.today)
+    val daily = state.todayPrayers?.takeIf { it.date == state.today }
+    val lookaround = remember(state.yesterdayPrayers, state.todayPrayers, state.tomorrowPrayers) {
+        listOfNotNull(state.yesterdayPrayers, state.todayPrayers, state.tomorrowPrayers)
+            .distinctBy { it.date }
+    }
+    val windows = remember(lookaround) { lookaround.flatMap { it.windows } }
+    val active = windows.filter { it.contains(now) }.maxByOrNull { it.start }
+    val upcoming = remember(lookaround) {
+        lookaround.flatMap { day -> day.toList().map { day to it.name } }
+            .sortedBy { (day, name) -> day.startInstant(name) }
+    }.firstOrNull { (day, name) -> day.startInstant(name) > now }
+    val focus = active?.let { window ->
+        lookaround.firstOrNull { it.date == window.date.toString() }?.let { it to window.name }
+    } ?: upcoming
+    val lockSchedules = remember(lookaround, state.localMasjid, state.lockConfig) {
+        state.lockConfig?.let { config ->
+            lookaround.flatMap { day ->
+                day.toList().mapNotNull { prayer ->
+                    SalahLockSchedule.forPrayer(day, prayer.name, state.localMasjid, config)
+                }
+            }
+        }.orEmpty()
+    }
+    val records = state.recordsByDate[state.today].orEmpty()
+    val reviewJamaat = remember(daily, state.localMasjid) {
+        val masjid = state.localMasjid
+        if (daily != null && masjid != null) invalidJamaatPrayers(masjid, daily) else emptyList()
+    }
+    val jamaatCandidates = remember(windows, state.localMasjid) {
+        windows.mapNotNull { window ->
+            SalahLockSchedule.validJamaat(window, state.localMasjid)?.let { time -> window to time }
+        }.sortedBy { (_, time) -> time }
+    }
+    val nextJamaat = jamaatCandidates.firstOrNull { (_, time) -> time > now }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -125,61 +151,74 @@ fun HomeScreen(
                 .padding(top = 8.dp, bottom = 120.dp),
             verticalArrangement = Arrangement.spacedBy(28.dp),
         ) {
-            GreetingBlock(userName = state.userName)
+            GreetingBlock(userName = state.userName, date = today)
 
-            // Home, prayer windows, notifications, and alarms all use the same
-            // user-selected schedule, so a saved masjid update is visible immediately.
-            val displayedNext = state.nextPrayer
-            displayedNext?.let { next ->
-                // The hero focuses on whichever prayer the user must act on: the ongoing,
-                // unverified current prayer (label "CURRENT PRAYER" + Verify CTA); otherwise
-                // the true next upcoming prayer (label "NEXT PRAYER"). This removes the old
-                // mismatch where the card read "NEXT PRAYER / Dhuhr" while the CTA said
-                // "Verify Fajr". The countdown always tracks the next boundary (next.time),
-                // which — while a prayer is in-window — is the time left to pray it.
-                val heroFocus = verifiablePrayer ?: next
-                val countdownTarget = if (verifiablePrayer != null) {
-                    state.nextPrayer?.time ?: next.time
-                } else next.time
-                val timingKind = if (isLocalMasjidSchedule) {
-                    HeroTimingKind.JAMAAT
-                } else {
-                    HeroTimingKind.CALCULATED_START
-                }
+            focus?.let { (focusDay, name) ->
+                val window = focusDay.window(name)
+                val date = LocalDate.parse(focusDay.date)
+                val verified = state.recordsByDate[focusDay.date]?.get(name)?.verified == true
+                val start = focusDay.startInstant(name)
+                val end = window?.end
+                val nextLock = lockSchedules
+                    .filter { lock ->
+                        lock.start > now &&
+                            lock.start.toEpochMilli() >= state.pauseUntilMs &&
+                            state.recordsByDate[lock.date.toString()]?.get(lock.prayer)?.verified != true
+                    }
+                    .minByOrNull { it.start }
                 NextPrayerHero(
                     isLight = isLight,
-                    label = when {
-                        verifiablePrayer != null -> "CURRENT PRAYER"
-                        isLocalMasjidSchedule -> "NEXT JAMAAT"
-                        else -> "NEXT PRAYER"
+                    label = if (active == null) "NEXT PRAYER" else "CURRENT PRAYER",
+                    prayerName = name.displayName,
+                    arabicName = name.arabicName,
+                    timeString = "Starts " + prayerClock(start, focusDay.zone, date),
+                    endString = end?.let { "Ends " + prayerClock(it, focusDay.zone, date) } ?: "End unavailable",
+                    jamaatString = jamaatLabel(state.localMasjid, name, window)?.let { "Jamaat $it" },
+                    lockString = nextLock?.let {
+                        "Next app lock · ${it.prayer.displayName} " +
+                            prayerClock(it.start, focusDay.zone, today)
                     },
-                    prayerName = heroFocus.name.displayName,
-                    timeString = heroFocus.time.toClock(),
-                    remaining = formatTimeRemaining(state.currentTimeMs, countdownTarget),
-                    sourceLabel = heroTimingLabel(
-                        kind = timingKind,
-                        cityName = state.cityName,
-                        masjidName = state.activeMasjidName,
-                    ),
-                    progress = intervalProgress(state, now),
-                    verifyPrayerName = verifiablePrayer?.name?.displayName,
-                    showVerifiedBadge = inWindow && currentVerified,
-                    onVerify = { verifiablePrayer?.let { launchVerify(it.name) } },
-                    onSourceClick = { showSourceSheet = true },
+                    remaining = formatTimeRemaining(now, active?.end ?: start),
+                    countdownLabel = if (active == null) "until prayer starts" else "until prayer ends",
+                    sourceLabel = listOf(state.cityName, focusDay.zone.id)
+                        .filter { it.isNotBlank() }.joinToString(" · "),
+                    progress = active?.progress(now) ?: 0f,
+                    verifyPrayerName = active?.name?.displayName?.takeUnless { verified },
+                    showVerifiedBadge = active != null && verified,
+                    onVerify = { active?.let(launchVerify) },
+                    onSourceClick = onNavigateToPrayerSettings,
+                    onDetails = { openPrayer(focusDay, name) },
                 )
             }
 
             daily?.let {
                 PrayerTimeline(
                     isLight = isLight,
-                    items = it.toList(),
-                    records = state.todayRecords,
+                    daily = it,
+                    masjid = state.localMasjid,
+                    records = records,
                     now = now,
-                    currentName = if (inWindow) currentPrayer?.name else null,
-                    onPrayerClick = { name -> sheetPrayer = name },
+                    onPrayerClick = { name -> openPrayer(it, name) },
+                    onOpenTimetable = { showTimetable = true },
+                )
+                if (it.highLatitudeAdjusted) {
+                    AlertHairlineCard(
+                        icon = Icons.Outlined.Schedule,
+                        text = "High-latitude adjustments are applied to twilight timings. An Isha window can be unavailable with some rules.",
+                    )
+                }
+            }
+            if (state.calculationConfig?.adjustments?.values?.any { it != 0 } == true) {
+                AlertHairlineCard(
+                    icon = Icons.Outlined.Tune,
+                    text = "Custom prayer-time adjustments are active.",
+                    actionLabel = "Settings",
+                    onAction = onNavigateToPrayerSettings,
                 )
             }
-
+            if (daily == null && state.calculationConfig != null) {
+                TextButton(onClick = { showTimetable = true }) { Text("Open timetable") }
+            }
             DailyIntentionCard(isLight = isLight)
 
             HomeQuickActions(
@@ -192,23 +231,13 @@ fun HomeScreen(
 
             LocalMasjidCard(
                 isLight = isLight,
-                masjidName = state.savedMasjidName,
-                jamaatLabel = when {
-                    state.prayerSource == PrayerSource.LOCAL_MASJID && state.localMasjidConfigured ->
-                        nextJamaatLabel(state.localMasjid, now)
-                    state.localMasjidConfigured -> "Jamaat timings saved · GPS active"
-                    else -> null
-                },
+                masjidName = state.localMasjid?.masjidName.orEmpty(),
+                jamaatLabel = if (reviewJamaat.isEmpty()) nextJamaat?.let { (window, time) ->
+                    "${window.name.displayName} Jamaat · ${prayerClock(time, window.zone, today)}"
+                }
+                else "Review saved Jamaat times for ${reviewJamaat.joinToString { it.displayName }}",
                 onOpen = onNavigateToLocalMasjid,
             )
-
-            // ── System-state hairline warnings (kept from prior sprints) ──────────
-            if (state.isOffline) {
-                AlertHairlineCard(
-                    icon = Icons.Outlined.CloudOff,
-                    text = "You are offline. Prayer times are generated locally and may be slightly inaccurate.",
-                )
-            }
             if (state.isPaused) {
                 val remainingMin =
                     ((state.pauseUntilMs - state.currentTimeMs).coerceAtLeast(0L) / 60_000L).toInt() + 1
@@ -219,19 +248,14 @@ fun HomeScreen(
                     onAction = { viewModel.resumePause() },
                 )
             }
-            if (state.locationMissing) {
+            if (state.prayerDataLoaded && daily == null) {
+                val hasLocation = state.calculationConfig != null
                 AlertHairlineCard(
                     icon = Icons.Outlined.LocationOn,
-                    text = "Location is needed for accurate prayer times.",
-                    actionLabel = "Enable",
-                    onAction = {
-                        locationPermissionLauncher.launch(
-                            arrayOf(
-                                android.Manifest.permission.ACCESS_FINE_LOCATION,
-                                android.Manifest.permission.ACCESS_COARSE_LOCATION,
-                            )
-                        )
-                    },
+                    text = if (hasLocation) "Today's prayer times are unavailable for this location and calculation setting."
+                    else "Set a location to calculate prayer times.",
+                    actionLabel = "Settings",
+                    onAction = onNavigateToPrayerSettings,
                 )
             }
             if (state.batteryOptimizationNeeded) {
@@ -266,40 +290,35 @@ fun HomeScreen(
         }
     }
 
-    // ── Today's-prayer detail sheet (tap any prayer in the timeline) ──────────────
     sheetPrayer?.let { name ->
-        PrayerStatusSheet(
-            prayer = name,
-            daily = daily,
-            record = state.todayRecords[name],
-            now = now,
-            onVerify = {
-                sheetPrayer = null
-                launchVerify(name)
-            },
-            onDismiss = { sheetPrayer = null },
-        )
+        lookaround.firstOrNull { it.date == sheetDate }?.let { day ->
+            val window = day.window(name)
+            PrayerStatusSheet(
+                prayer = name,
+                daily = day,
+                record = state.recordsByDate[day.date]?.get(name),
+                now = now,
+                jamaat = jamaatLabel(state.localMasjid, name, window),
+                lock = lockSchedules.firstOrNull { it.date.toString() == day.date && it.prayer == name },
+                calculation = state.calculationConfig,
+                lockMode = state.lockConfig?.mode,
+                onVerify = {
+                    sheetPrayer = null
+                    window?.let(launchVerify)
+                },
+                onDismiss = { sheetPrayer = null },
+            )
+        }
     }
 
-    // ── Prayer-time source sheet (tap the source row on the hero) ────────────────
-    if (showSourceSheet) {
-        com.salahlock.app.ui.masjid.PrayerSourceBottomSheet(
-            source = state.prayerSource,
-            cityName = state.cityName,
-            savedMasjidName = state.savedMasjidName,
-            masjidConfigured = state.localMasjidConfigured,
-            onSelectSource = { viewModel.setPrayerSource(it) },
-            onConfigureMasjid = onNavigateToLocalMasjid,
-            onDismiss = { showSourceSheet = false },
+    if (showTimetable) {
+        OfflineTimetableDialog(
+            initialDate = today,
+            timetable = viewModel::timetable,
+            onDismiss = { showTimetable = false },
         )
     }
 }
-
-private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
-
-/** Reference uses uppercase AM/PM (e.g. "12:46 PM"). */
-private fun LocalDateTime.toClock(): String =
-    format(TIME_FMT).uppercase(java.util.Locale.getDefault())
 
 // ── Header: NIYYAH wordmark centered · Clerk avatar right ─────────────────────
 @Composable
@@ -330,10 +349,11 @@ private fun HomeHeader(isLight: Boolean, onAvatarClick: () -> Unit) {
 
 // ── Greeting + Hijri/Gregorian date ──────────────────────────────────────────
 @Composable
-private fun GreetingBlock(userName: String) {
-    val hijriDate = remember {
+private fun GreetingBlock(userName: String, date: LocalDate) {
+    val hijriDate = remember(date) {
         runCatching {
             val cal = android.icu.util.IslamicCalendar()
+            cal.timeInMillis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
             val day = cal.get(android.icu.util.Calendar.DAY_OF_MONTH)
             val year = cal.get(android.icu.util.Calendar.YEAR)
             val months = listOf(
@@ -344,8 +364,8 @@ private fun GreetingBlock(userName: String) {
             "$day ${months.getOrElse(cal.get(android.icu.util.Calendar.MONTH)) { "" }} $year"
         }.getOrDefault("")
     }
-    val gregorian = remember {
-        LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+    val gregorian = remember(date) {
+        date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
     }
     val firstName = userName.split(" ").firstOrNull().orEmpty()
 
@@ -375,14 +395,20 @@ private fun NextPrayerHero(
     isLight: Boolean,
     label: String,
     prayerName: String,
+    arabicName: String,
     timeString: String,
+    endString: String,
+    jamaatString: String?,
+    lockString: String?,
     remaining: String,
+    countdownLabel: String,
     sourceLabel: String,
     progress: Float,
     verifyPrayerName: String?,
     showVerifiedBadge: Boolean,
     onVerify: () -> Unit,
     onSourceClick: () -> Unit,
+    onDetails: () -> Unit,
 ) {
     val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
     val heroBg = if (isLight) Color(0xFFFBF8F1) else Color(0xFF0F1714)
@@ -434,8 +460,12 @@ private fun NextPrayerHero(
                         letterSpacing = (-0.5).sp,
                         color = nameColor,
                     )
+                    Text(arabicName, style = MaterialTheme.typography.titleMedium, color = muted)
                     Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDetails),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Icon(
                             Icons.Outlined.Schedule,
                             contentDescription = null,
@@ -450,7 +480,9 @@ private fun NextPrayerHero(
                             color = accent,
                         )
                     }
-                    // Tappable prayer-time source control (GPS ⇄ Local Masjid).
+                    listOfNotNull(endString, jamaatString, lockString).forEach { detail ->
+                        Text(detail, style = MaterialTheme.typography.bodyMedium, color = nameColor)
+                    }
                     Spacer(Modifier.height(4.dp))
                     Row(
                         modifier = Modifier
@@ -472,8 +504,8 @@ private fun NextPrayerHero(
                             color = muted,
                         )
                         Icon(
-                            Icons.Outlined.ArrowDropDown,
-                            contentDescription = "Change prayer-time source",
+                            Icons.Outlined.ChevronRight,
+                            contentDescription = "Prayer calculation settings",
                             tint = muted,
                             modifier = Modifier.size(18.dp),
                         )
@@ -500,7 +532,7 @@ private fun NextPrayerHero(
                         color = accent,
                     )
                     Text(
-                        "remaining",
+                        countdownLabel,
                         style = MaterialTheme.typography.bodyMedium,
                         color = muted,
                     )
@@ -608,89 +640,85 @@ private fun HeroProgressBar(
     }
 }
 
-// ── Today's prayers timeline ─────────────────────────────────────────────────
-/**
- * Interactive prayer timeline. Each prayer is tappable (opens [PrayerStatusSheet]).
- *
- * Status comes from ACTUAL prayer records, never from time-of-day, so a past prayer
- * is only shown "completed" when it was really verified. States:
- *   • completed   — verified/overridden → emerald check
- *   • current     — in the active window → emerald active ring
- *   • past-unverified — time passed, not verified → amber "needs attention" ring
- *   • upcoming    — neutral hollow
- * There is deliberately no emerald "elapsed" connector: time progression and prayer
- * completion are different concepts.
- */
 @Composable
 private fun PrayerTimeline(
     isLight: Boolean,
-    items: List<PrayerTime>,
+    daily: DailyPrayers,
+    masjid: LocalMasjidEntity?,
     records: Map<PrayerName, PrayerRecord>,
-    now: LocalDateTime,
-    currentName: PrayerName?,
+    now: Instant,
     onPrayerClick: (PrayerName) -> Unit,
+    onOpenTimetable: () -> Unit,
 ) {
     val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
-    val track = MaterialTheme.colorScheme.outline
     val attention = if (isLight) GoldAccent else StitchGold
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            "TODAY'S PRAYER STARTS",
-            style = MaterialTheme.typography.labelMedium,
-            letterSpacing = 1.5.sp,
-            color = muted,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        Row(Modifier.fillMaxWidth()) {
-            items.forEach { p ->
-                val completed = records[p.name]?.verified == true
-                val isCurrent = p.name == currentName
-                val pastUnverified = p.time.isBefore(now) && !completed && !isCurrent
-                val labelColor = when {
-                    completed || isCurrent -> accent
-                    pastUnverified -> attention
-                    else -> muted
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onPrayerClick(p.name) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = p.name.displayName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = labelColor,
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    TimelineNode(
-                        completed = completed,
-                        isCurrent = isCurrent,
-                        pastUnverified = pastUnverified,
-                        accent = accent,
-                        attention = attention,
-                        track = track,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = p.time.toClock(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isCurrent) accent else muted,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+    val date = LocalDate.parse(daily.date)
+    Column(
+        Modifier.fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(20.dp))
+            .padding(12.dp),
+    ) {
+        Text("Today's Namaaz", style = MaterialTheme.typography.titleMedium)
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            listOf("Prayer", "Start", "End", "Jamaat").forEachIndexed { index, label ->
+                Text(
+                    label,
+                    modifier = Modifier.weight(if (index == 0) 1.4f else 1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = muted,
+                )
             }
         }
+        daily.toList().forEach { prayer ->
+            val window = daily.window(prayer.name)
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clickable { onPrayerClick(prayer.name) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(Modifier.weight(1.4f), verticalAlignment = Alignment.CenterVertically) {
+                    TimelineNode(
+                        completed = records[prayer.name]?.verified == true,
+                        isCurrent = window?.contains(now) == true,
+                        pastUnverified = window?.end?.let { now >= it } == true,
+                        accent = accent,
+                        attention = attention,
+                        track = MaterialTheme.colorScheme.outline,
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(prayer.name.displayName, style = MaterialTheme.typography.labelMedium)
+                }
+                Text(
+                    prayerClock(daily.startInstant(prayer.name), daily.zone, date),
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    window?.let { prayerClock(it.end, it.zone, date) } ?: "—",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                Text(
+                    jamaatLabel(masjid, prayer.name, window) ?: "—",
+                    Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        Text(
+            "Sunrise · " + prayerClock(daily.startInstant(PrayerName.SUNRISE), daily.zone, date),
+            Modifier.padding(top = 10.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        TextButton(onClick = onOpenTimetable) { Text("Monthly and yearly timetables") }
     }
 }
-
 /**
  * The four visually-distinct states a timeline node can render.
  *
@@ -767,17 +795,22 @@ private fun TimelineNode(
 @Composable
 private fun PrayerStatusSheet(
     prayer: PrayerName,
-    daily: DailyPrayers?,
+    daily: DailyPrayers,
     record: PrayerRecord?,
-    now: LocalDateTime,
+    now: Instant,
+    jamaat: String?,
+    lock: SalahLockSchedule?,
+    calculation: PrayerCalculationConfig?,
+    lockMode: LockTriggerMode?,
     onVerify: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val time = daily?.toList()?.firstOrNull { it.name == prayer }?.time
+    val window = daily.window(prayer)
+    val date = LocalDate.parse(daily.date)
     val completed = record?.verified == true
-    // Verifiable once the prayer's time has arrived — never a future prayer.
-    val hasArrived = time != null && !time.isAfter(now)
-    val sheetState = rememberModalBottomSheetState()
+    val active = window?.contains(now) == true
+    val starts = daily.startInstant(prayer)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -785,84 +818,81 @@ private fun PrayerStatusSheet(
         containerColor = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
+            modifier = Modifier.fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 28.dp)
                 .padding(bottom = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = prayer.displayName,
+                text = "${prayer.displayName}  ${prayer.arabicName}",
                 fontFamily = NiyyahSerif,
                 fontWeight = FontWeight.Medium,
-                fontSize = 30.sp,
-                color = MaterialTheme.colorScheme.onSurface,
+                fontSize = 28.sp,
             )
-            if (time != null) {
-                Spacer(Modifier.height(4.dp))
+            Text(daily.zone.id, style = MaterialTheme.typography.labelMedium)
+            Text("Starts  " + prayerClock(starts, daily.zone, date))
+            Text("Ends  " + (window?.let { prayerClock(it.end, daily.zone, date) } ?: "Unavailable"))
+            window?.let { Text(it.endingRule.explanation, style = MaterialTheme.typography.bodySmall) }
+            if (prayer == PrayerName.ISHA) {
+                daily.islamicMidnight?.let {
+                    Text("Islamic midnight  " + prayerClock(it, daily.zone, date))
+                }
+                daily.nextFajrBoundary?.let {
+                    Text("Following Fajr  " + prayerClock(it, daily.zone, date))
+                }
                 Text(
-                    text = time.toClock(),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    "Islamic midnight is halfway from sunset to the following Fajr. " +
+                        "Scholarly interpretations differ on the latest time for Isha.",
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
-            Spacer(Modifier.height(24.dp))
-
-            when {
-                completed -> {
-                    StatusChip(
-                        text = "Salah Verified",
-                        icon = Icons.Filled.CheckCircle,
-                        color = EmeraldPrimary,
-                    )
-                    Spacer(Modifier.height(8.dp))
+            Text("Saved Jamaat  " + (jamaat ?: "Unset"))
+            if (lock != null) {
+                Text("Apps lock  " + prayerClock(lock.start, daily.zone, date))
+                Text("Automatic unlock  " + prayerClock(lock.end, daily.zone, date))
+                if (lockMode == LockTriggerMode.BEFORE_JAMAAT && lock.jamaat == null) {
                     Text(
-                        text = "May Allah accept it.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
+                        "Calculated-start lock applies until there is a valid Jamaat time.",
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
-                hasArrived -> {
-                    StatusChip(
-                        text = "Not yet verified",
-                        icon = Icons.Outlined.Schedule,
-                        color = GoldAccent,
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Button(
-                        onClick = onVerify,
-                        modifier = Modifier.fillMaxWidth().height(54.dp),
-                        shape = RoundedCornerShape(20.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = EmeraldPrimary,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Icon(Icons.Outlined.TaskAlt, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text("Verify Salah", fontWeight = FontWeight.SemiBold)
-                    }
+            } else {
+                Text("No app lock scheduled")
+            }
+            calculation?.let { config ->
+                Text("${config.method.label} · ${if (config.madhab == "HANAFI") "Hanafi" else "Shafi / Standard"}")
+                val adjustment = config.adjustments[prayer] ?: 0
+                if (adjustment != 0) {
+                    val minutes = if (adjustment > 0) "+$adjustment" else adjustment.toString()
+                    Text("Custom adjustment  $minutes min")
                 }
-                else -> {
-                    StatusChip(
-                        text = "Upcoming",
-                        icon = Icons.Outlined.Schedule,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "This prayer hasn't begun yet. You can verify it once its time arrives.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+            }
+            if (daily.highLatitudeAdjusted) {
+                val rule = calculation?.highLatitudeRule?.label
+                Text(
+                    listOfNotNull("High-latitude twilight adjustment applied", rule).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            val windowStatus = when {
+                active -> "Prayer window active"
+                now < starts -> "Upcoming"
+                window == null -> "Prayer boundary unavailable"
+                else -> "Window ended"
+            }
+            Text(windowStatus, style = MaterialTheme.typography.bodyMedium)
+            StatusChip(
+                text = if (completed) "Salah verified" else "Awaiting verification",
+                icon = if (completed) Icons.Filled.CheckCircle else Icons.Outlined.Schedule,
+                color = if (completed) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (active && !completed) {
+                Button(onClick = onVerify, modifier = Modifier.fillMaxWidth()) { Text("Verify Salah") }
             }
         }
     }
 }
-
 @Composable
 private fun StatusChip(text: String, icon: ImageVector, color: Color) {
     Row(
@@ -1127,76 +1157,11 @@ private fun AlertHairlineCard(
     }
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-internal enum class HeroTimingKind { CALCULATED_START, JAMAAT }
-
-/**
- * Labels the time actually rendered in the hero. A calculated current-prayer start
- * must never be presented as a masjid Jamaat time merely because that display mode
- * is selected.
- */
-internal fun heroTimingLabel(
-    kind: HeroTimingKind,
-    cityName: String,
-    masjidName: String,
-): String = when (kind) {
-    HeroTimingKind.JAMAAT -> when {
-        masjidName.isNotBlank() -> "$masjidName · Jamaat"
-        else -> "Saved Jamaat time"
-    }
-    HeroTimingKind.CALCULATED_START -> when {
-        cityName.isNotBlank() -> "$cityName · Calculated start"
-        else -> "Calculated prayer start"
-    }
-}
-
-/** Next congregation time, deliberately independent from calculated prayer starts. */
-private fun nextJamaatLabel(masjid: LocalMasjidEntity?, now: LocalDateTime): String? {
-    val next = nextJamaatPrayer(masjid, now) ?: return null
-    return "${next.name.displayName} Jamaat  •  ${next.time.toClock()}"
-}
-
-/** Returns the next saved congregation time, rolling Fajr into tomorrow if needed. */
-internal fun nextJamaatPrayer(masjid: LocalMasjidEntity?, now: LocalDateTime): PrayerTime? {
-    if (masjid == null) return null
-    val formatter = DateTimeFormatter.ofPattern("H:mm")
-    val jamaat = listOf(
-        PrayerName.FAJR to masjid.fajr,
-        PrayerName.DHUHR to masjid.dhuhr,
-        PrayerName.ASR to masjid.asr,
-        PrayerName.MAGHRIB to masjid.maghrib,
-        PrayerName.ISHA to masjid.isha,
-    ).mapNotNull { (prayer, value) ->
-        runCatching { prayer to now.toLocalDate().atTime(java.time.LocalTime.parse(value, formatter)) }
-            .getOrNull()
-    }
-    val next = jamaat
-        .map { (prayer, time) ->
-            prayer to if (time.isAfter(now)) time else time.plusDays(1)
-        }
-        .minByOrNull { (_, time) -> time }
-        ?: return null
-    return PrayerTime(next.first, next.second)
-}
-
-/** Fraction elapsed through the current prayer interval (most-recent past → next). */
-private fun intervalProgress(state: HomeUiState, now: LocalDateTime): Float {
-    val start = state.todayPrayers?.toList()?.lastOrNull { !it.time.isAfter(now) }?.time ?: return 0f
-    val end = state.nextPrayer?.time ?: return 0f
-    if (!end.isAfter(start)) return 0f
-    val total = Duration.between(start, end).toMillis().toFloat()
-    val done = Duration.between(start, now).toMillis().toFloat()
-    return (done / total).coerceIn(0f, 1f)
-}
-
-fun formatTimeRemaining(nowMs: Long, target: LocalDateTime): String {
-    val now = LocalDateTime.now()
-    val duration = Duration.between(now, target)
-    if (duration.isNegative) return "—"
-    val hours = duration.toHours()
-    val minutes = duration.toMinutes() % 60
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m"
-        else -> "${minutes}m"
-    }
+internal fun jamaatLabel(masjid: LocalMasjidEntity?, prayer: PrayerName, window: PrayerWindow?): String? {
+    val saved = masjid?.savedJamaat(prayer)?.takeIf { it.isNotBlank() } ?: return null
+    val valid = window?.let { SalahLockSchedule.validJamaat(it, saved) }
+    if (window != null && valid != null) return prayerClock(valid, window.zone, window.date)
+    val parts = saved.split(":")
+    val parsed = runCatching { LocalTime.of(parts[0].toInt(), parts[1].toInt()) }.getOrNull()
+    return parsed?.format(DateTimeFormatter.ofPattern("h:mm a")) ?: saved
 }

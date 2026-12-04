@@ -246,6 +246,7 @@ fun LockOverlayScreen(
             // ── Verify to Unlock card ─────────────────────────────────────
             Surface(
                 onClick = onVerifyPrayer,
+                enabled = state.verificationAvailable && state.verificationPreferencesLoaded,
                 shape = RoundedCornerShape(32.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
                 border = androidx.compose.foundation.BorderStroke(
@@ -284,20 +285,28 @@ fun LockOverlayScreen(
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "Verify to Unlock",
+                        text = when {
+                            state.verificationAvailable -> "Verify to Unlock"
+                            !state.prayerWindowLoaded -> "Checking prayer time"
+                            state.prayerWindow?.start?.toEpochMilli()?.let { it > state.currentTimeMs } == true ->
+                                "Verification opens at prayer start"
+                            else -> "Verification unavailable"
+                        },
                         fontFamily = NiyyahSerif,
                         fontWeight = FontWeight.Normal,
                         fontSize = 20.sp,
                         lineHeight = 32.sp,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "Confirm your prayer to exit focus mode.",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.widthIn(max = 220.dp),
-                    )
+                    if (state.verificationAvailable) {
+                        Text(
+                            text = "Confirm your prayer to exit focus mode.",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.widthIn(max = 220.dp),
+                        )
+                    }
                 }
             }
         }

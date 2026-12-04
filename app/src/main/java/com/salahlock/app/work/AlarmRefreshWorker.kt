@@ -5,11 +5,11 @@ import androidx.work.*
 import com.salahlock.app.SalahLockApplication
 
 /**
- * Periodic WorkManager worker that refreshes the next 30 days of prayer alarms.
+ * Periodic WorkManager worker that refreshes the rolling horizon of prayer alarms.
  *
  * Why: AlarmManager alarms can be silently dropped by OEM battery savers (especially
  * Xiaomi/MIUI, Realme, Samsung with aggressive background limits). WorkManager
- * provides a guaranteed, OS-backed recurring job that reschedules alarms even after
+ * provides an OS-backed recurring job that can restore alarms after
  * they are killed.
  *
  * Schedule: Every 24 hours, with a 2-hour flex window.

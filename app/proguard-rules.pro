@@ -44,7 +44,7 @@
 -dontwarn androidx.room.paging.**
 
 # ── Retrofit / Gson / OkHttp ────────────────────────────────────────────────
-# Aladhan + Hadith REST clients.
+# Hadith REST client.
 -keep class com.salahlock.app.data.api.** { *; }
 -keepclassmembers,allowobfuscation class * {
     @com.google.gson.annotations.SerializedName <fields>;

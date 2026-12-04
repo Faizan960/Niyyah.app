@@ -1,14 +1,20 @@
 package com.salahlock.app.data.preferences
 
 import android.content.Context
+import com.salahlock.app.alarm.LockTriggerMode
+import com.salahlock.app.alarm.SalahLockConfig
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import com.salahlock.app.verification.VerificationMethod
+import com.salahlock.app.data.model.IshaEndRule
+import com.salahlock.app.data.model.PrayerCalculationConfig
+import com.salahlock.app.data.model.PrayerCalculationPreferences
+import com.salahlock.app.data.model.PrayerHighLatitudeRule
+import com.salahlock.app.data.model.PrayerName
+import kotlinx.coroutines.flow.distinctUntilChanged
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "user_prefs")
 
@@ -21,20 +27,21 @@ class UserPreferences(private val context: Context) {
     companion object {
         val KEY_THEME_PREFERENCE = stringPreferencesKey("theme_preference")
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
-        val KEY_CALC_METHOD = stringPreferencesKey("calc_method") // KARACHI | MWL | ISNA
-        val KEY_MADHAB = stringPreferencesKey("madhab") // HANAFI | SHAFI
+        val KEY_CALC_METHOD = stringPreferencesKey("calc_method") // AUTO or PrayerCalculationMethod name
+        val KEY_MADHAB = stringPreferencesKey("madhab") // AUTO | HANAFI | SHAFI
+        private val KEY_ISHA_END_RULE = stringPreferencesKey("isha_end_rule")
+        private val KEY_HIGH_LATITUDE_RULE = stringPreferencesKey("high_latitude_rule")
+        private val prayerAdjustmentKeys = PrayerName.entries.associateWith {
+            intPreferencesKey("prayer_adjustment_" + it.name.lowercase(java.util.Locale.ROOT))
+        }
         val KEY_LOCK_DURATION_MIN = intPreferencesKey("lock_duration_min") // 15/30/45/60
+        private val KEY_LOCK_TRIGGER_MODE = stringPreferencesKey("lock_trigger_mode")
+        private val KEY_JAMAAT_PREPARATION_MIN = intPreferencesKey("jamaat_preparation_min")
+        private val KEY_PRAYER_END_REMINDER_MIN = intPreferencesKey("prayer_end_reminder_min")
         val KEY_FAJR_GENTLE_MODE = booleanPreferencesKey("fajr_gentle_mode")
         val KEY_NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val KEY_EMAIL_NEWSLETTER = booleanPreferencesKey("email_newsletter_enabled")
         val KEY_ADHAN_ENABLED = booleanPreferencesKey("adhan_enabled")
-        // Prayer sync guard — prevents redundant API calls
-        val KEY_LAST_PRAYER_SYNC_MS = longPreferencesKey("last_prayer_sync_ms")
-        val KEY_LAST_SYNC_LAT = doublePreferencesKey("last_sync_lat")
-        val KEY_LAST_SYNC_LNG = doublePreferencesKey("last_sync_lng")
-        val KEY_LAST_SYNC_MONTH = stringPreferencesKey("last_sync_month")
-        val KEY_LAST_SYNC_METHOD = stringPreferencesKey("last_sync_method")
-        val KEY_LAST_SYNC_MADHAB = stringPreferencesKey("last_sync_madhab")
         // Missed prayer reminder delay (minutes)
         val KEY_MISSED_PRAYER_DELAY_MIN = intPreferencesKey("missed_prayer_delay_min")
         // Per-prayer lock enable/disable — all on by default
@@ -96,14 +103,60 @@ class UserPreferences(private val context: Context) {
     val onboardingDone: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_ONBOARDING_DONE] ?: false }
 
-    val calcMethod: Flow<String> = context.dataStore.data
-        .map { it[KEY_CALC_METHOD] ?: "KARACHI" }
+    val calculationPreferences: Flow<PrayerCalculationPreferences> = context.dataStore.data
+        .map { values ->
+            PrayerCalculationPreferences(
+                calcMethod = values[KEY_CALC_METHOD] ?: "AUTO",
+                madhab = values[KEY_MADHAB] ?: "AUTO",
+                ishaEndRule = IshaEndRule.entries.firstOrNull { it.name == values[KEY_ISHA_END_RULE] }
+                    ?: IshaEndRule.NEXT_FAJR,
+                highLatitudeRule = PrayerHighLatitudeRule.entries.firstOrNull {
+                    it.name == values[KEY_HIGH_LATITUDE_RULE]
+                } ?: PrayerHighLatitudeRule.AUTO,
+                adjustments = prayerAdjustmentKeys.mapNotNull { (name, key) ->
+                    values[key]?.takeIf { it in PrayerCalculationConfig.ADJUSTMENT_MINUTES && it != 0 }
+                        ?.let { name to it }
+                }.toMap(),
+            )
+        }.distinctUntilChanged()
 
-    val madhab: Flow<String> = context.dataStore.data
-        .map { it[KEY_MADHAB] ?: "HANAFI" }
+    val calcMethod: Flow<String> = calculationPreferences.map { it.calcMethod }.distinctUntilChanged()
+
+    val madhab: Flow<String> = calculationPreferences.map { it.madhab }.distinctUntilChanged()
 
     val lockDurationMin: Flow<Int> = context.dataStore.data
         .map { it[KEY_LOCK_DURATION_MIN] ?: 30 }
+
+    val salahLockConfig: Flow<SalahLockConfig> = context.dataStore.data.map { values ->
+        SalahLockConfig(
+            mode = LockTriggerMode.entries.firstOrNull { it.name == values[KEY_LOCK_TRIGGER_MODE] }
+                ?: LockTriggerMode.CALCULATED_START,
+            preparationMinutes = values[KEY_JAMAAT_PREPARATION_MIN]?.takeIf { it in setOf(5, 10, 15) } ?: 10,
+            durationMinutes = values[KEY_LOCK_DURATION_MIN]?.takeIf { it in setOf(15, 30, 45, 60) } ?: 30,
+            enabledPrayers = lockPrayerKeys.filterValues { values[it] ?: true }.keys,
+            endingReminderMinutes = values[KEY_PRAYER_END_REMINDER_MIN]?.takeIf { it in setOf(5, 10, 15) },
+        )
+    }
+
+    suspend fun setSalahLockSchedule(config: SalahLockConfig) {
+        val (mode, preparationMinutes, durationMinutes, enabledPrayers) = config
+        require(preparationMinutes in setOf(5, 10, 15))
+        require(durationMinutes in setOf(15, 30, 45, 60))
+        context.dataStore.edit { values ->
+            values[KEY_LOCK_TRIGGER_MODE] = mode.name
+            values[KEY_JAMAAT_PREPARATION_MIN] = preparationMinutes
+            values[KEY_LOCK_DURATION_MIN] = durationMinutes
+            lockPrayerKeys.forEach { (prayer, key) -> values[key] = prayer in enabledPrayers }
+        }
+    }
+
+    suspend fun setPrayerEndingReminder(minutes: Int?) {
+        require(minutes == null || minutes in setOf(5, 10, 15))
+        context.dataStore.edit { values ->
+            if (minutes == null) values.remove(KEY_PRAYER_END_REMINDER_MIN)
+            else values[KEY_PRAYER_END_REMINDER_MIN] = minutes
+        }
+    }
 
     val fajrGentleMode: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_FAJR_GENTLE_MODE] ?: true }
@@ -113,6 +166,7 @@ class UserPreferences(private val context: Context) {
     val userLng: Flow<Double> = securePreferences.userLng
     val cityName: Flow<String> = securePreferences.cityName
     val locationMode: Flow<String> = securePreferences.locationMode
+    val prayerLocation = securePreferences.prayerLocation
 
     val adhanEnabled: Flow<Boolean> = context.dataStore.data
         .map { it[KEY_ADHAN_ENABLED] ?: true }
@@ -142,11 +196,6 @@ class UserPreferences(private val context: Context) {
     val jumma2: Flow<String> = context.dataStore.data.map { it[KEY_JUMMA_2] ?: "" }
     val alarmScheduleGeneration: Flow<Long> = context.dataStore.data
         .map { it[KEY_ALARM_SCHEDULE_GENERATION] ?: 0L }
-    val lastPrayerSyncMethod: Flow<String> = context.dataStore.data
-        .map { it[KEY_LAST_SYNC_METHOD] ?: "" }
-    val lastPrayerSyncMadhab: Flow<String> = context.dataStore.data
-        .map { it[KEY_LAST_SYNC_MADHAB] ?: "" }
-
     suspend fun setThemePreference(theme: ThemePreference) {
         context.dataStore.edit { it[KEY_THEME_PREFERENCE] = theme.name }
     }
@@ -160,6 +209,26 @@ class UserPreferences(private val context: Context) {
     suspend fun setMadhab(madhab: String) {
         context.dataStore.edit { it[KEY_MADHAB] = madhab }
     }
+
+    suspend fun setIshaEndRule(rule: IshaEndRule) {
+        context.dataStore.edit { it[KEY_ISHA_END_RULE] = rule.name }
+    }
+
+    suspend fun setHighLatitudeRule(rule: PrayerHighLatitudeRule) {
+        context.dataStore.edit { it[KEY_HIGH_LATITUDE_RULE] = rule.name }
+    }
+
+    suspend fun setPrayerAdjustments(adjustments: Map<PrayerName, Int>) {
+        require(adjustments.values.all { it in PrayerCalculationConfig.ADJUSTMENT_MINUTES })
+        context.dataStore.edit { values ->
+            prayerAdjustmentKeys.forEach { (name, key) ->
+                val adjustment = adjustments[name] ?: 0
+                if (adjustment == 0) values.remove(key) else values[key] = adjustment
+            }
+        }
+    }
+
+    suspend fun resetPrayerAdjustments() = setPrayerAdjustments(emptyMap())
     suspend fun setLockDuration(minutes: Int) {
         context.dataStore.edit { it[KEY_LOCK_DURATION_MIN] = minutes }
     }
@@ -181,9 +250,15 @@ class UserPreferences(private val context: Context) {
             it[KEY_JUMMA_2] = jumma2.trim()
         }
     }
-    suspend fun setLocation(lat: Double, lng: Double, city: String, mode: String) {
-        securePreferences.setLocation(lat, lng, city, mode)
-    }
+    suspend fun setLocation(
+        lat: Double,
+        lng: Double,
+        city: String,
+        mode: String,
+        zoneId: String? = null,
+        countryCode: String? = null,
+        onlyIfGps: Boolean = false,
+    ): Boolean = securePreferences.setLocation(lat, lng, city, mode, zoneId, countryCode, onlyIfGps)
     suspend fun setAdhanEnabled(enabled: Boolean) {
         context.dataStore.edit { it[KEY_ADHAN_ENABLED] = enabled }
     }
@@ -218,55 +293,14 @@ class UserPreferences(private val context: Context) {
         return activeGeneration
     }
 
-    /** Called after a successful prayer time sync to record when and where sync occurred. */
-    suspend fun recordPrayerSync(lat: Double, lng: Double, method: String, madhab: String) {
-        val month = java.time.YearMonth.now().toString() // e.g. "2025-06"
-        context.dataStore.edit {
-            it[KEY_LAST_PRAYER_SYNC_MS] = System.currentTimeMillis()
-            it[KEY_LAST_SYNC_LAT] = lat
-            it[KEY_LAST_SYNC_LNG] = lng
-            it[KEY_LAST_SYNC_MONTH] = month
-            it[KEY_LAST_SYNC_METHOD] = method
-            it[KEY_LAST_SYNC_MADHAB] = madhab
-        }
-    }
-
-    /** Returns true if we should sync prayer times based on time, location or month change. */
-    suspend fun shouldSyncPrayerTimes(currentLat: Double, currentLng: Double): Boolean {
-        val prefs = context.dataStore.data.first()
-        val lastSyncMs = prefs[KEY_LAST_PRAYER_SYNC_MS] ?: 0L
-        val lastLat = prefs[KEY_LAST_SYNC_LAT] ?: 0.0
-        val lastLng = prefs[KEY_LAST_SYNC_LNG] ?: 0.0
-        val lastMonth = prefs[KEY_LAST_SYNC_MONTH] ?: ""
-        val currentMonth = java.time.YearMonth.now().toString()
-
-        // Condition 1: More than 6 hours since last sync
-        val sixHoursMs = 6 * 60 * 60 * 1000L
-        if (System.currentTimeMillis() - lastSyncMs > sixHoursMs) return true
-
-        // Condition 2: Month changed (need next month's prayer times)
-        if (currentMonth != lastMonth) return true
-
-        // Condition 3: User moved more than 5km
-        if (currentLat != 0.0 && currentLng != 0.0 && lastLat != 0.0 && lastLng != 0.0) {
-            val distanceKm = haversineDistanceKm(currentLat, currentLng, lastLat, lastLng)
-            if (distanceKm > 5.0) return true
-        }
-
-        return false
-    }
-
-    private fun haversineDistanceKm(lat1: Double, lng1: Double, lat2: Double, lng2: Double): Double {
-        val R = 6371.0
-        val dLat = Math.toRadians(lat2 - lat1)
-        val dLng = Math.toRadians(lng2 - lng1)
-        val a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-                Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) *
-                Math.sin(dLng / 2) * Math.sin(dLng / 2)
-        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
-    }
-
     // --- Per-Prayer Lock Enable/Disable ---
+    private val lockPrayerKeys = mapOf(
+        com.salahlock.app.data.model.PrayerName.FAJR to KEY_LOCK_FAJR,
+        com.salahlock.app.data.model.PrayerName.DHUHR to KEY_LOCK_DHUHR,
+        com.salahlock.app.data.model.PrayerName.ASR to KEY_LOCK_ASR,
+        com.salahlock.app.data.model.PrayerName.MAGHRIB to KEY_LOCK_MAGHRIB,
+        com.salahlock.app.data.model.PrayerName.ISHA to KEY_LOCK_ISHA,
+    )
     val lockFajr: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOCK_FAJR] ?: true }
     val lockDhuhr: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOCK_DHUHR] ?: true }
     val lockAsr: Flow<Boolean> = context.dataStore.data.map { it[KEY_LOCK_ASR] ?: true }

@@ -8,7 +8,15 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.salahlock.app.SalahLockApplication
 import com.salahlock.app.data.model.PrayerName
@@ -16,6 +24,7 @@ import com.salahlock.app.data.preferences.UserPreferences.ThemePreference
 import com.salahlock.app.theme.SalahLockTheme
 import com.salahlock.app.theme.ThemeMode
 import com.salahlock.app.ui.lock.LockViewModel
+import java.time.LocalDate
 
 /**
  * BM-HOME-PRAYER-UX — voluntary verification launched from Home / Today's Prayers.
@@ -46,7 +55,10 @@ class PrayerVerificationActivity : ComponentActivity() {
             return
         }
 
-        viewModel.init(prayer, lockEndMs = 0L)
+        val date = intent.getStringExtra(EXTRA_PRAYER_DATE)?.let { value ->
+            runCatching { LocalDate.parse(value) }.getOrNull()
+        }
+        viewModel.init(prayer, lockEndMs = 0L, prayerDate = date)
 
         setContent {
             val app = applicationContext as SalahLockApplication
@@ -62,8 +74,10 @@ class PrayerVerificationActivity : ComponentActivity() {
 
             SalahLockTheme(themeMode = themeMode) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
-                LaunchedEffect(state.verificationPreferencesLoaded) {
-                    if (state.verificationPreferencesLoaded) viewModel.startVerificationSession()
+                LaunchedEffect(state.verificationPreferencesLoaded, state.verificationAvailable) {
+                    if (state.verificationAvailable && state.verificationPreferencesLoaded) {
+                        viewModel.startVerificationSession()
+                    }
                 }
                 BackHandler {
                     if (state.submissionState != com.salahlock.app.ui.lock.VerificationSubmissionState.SUBMITTING) {
@@ -96,16 +110,29 @@ class PrayerVerificationActivity : ComponentActivity() {
                         setResult(RESULT_CANCELED)
                         finish()
                     },
-                )
+                ) else Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (!state.prayerWindowLoaded || !state.verificationPreferencesLoaded) {
+                        CircularProgressIndicator()
+                    } else {
+                        Text("Verification is available during the ${prayer.displayName} prayer window.")
+                        TextButton(onClick = { finish() }) { Text("Back") }
+                    }
+                }
             }
         }
     }
 
     companion object {
         const val EXTRA_PRAYER_NAME = "extra_prayer_name"
+        private const val EXTRA_PRAYER_DATE = "extra_prayer_date"
 
-        fun intent(context: Context, prayer: PrayerName): Intent =
+        fun intent(context: Context, prayer: PrayerName, date: LocalDate? = null): Intent =
             Intent(context, PrayerVerificationActivity::class.java)
                 .putExtra(EXTRA_PRAYER_NAME, prayer.name)
+                .putExtra(EXTRA_PRAYER_DATE, date?.toString())
     }
 }

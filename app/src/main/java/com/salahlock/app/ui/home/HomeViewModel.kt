@@ -8,14 +8,15 @@ import com.salahlock.app.data.db.entity.PrayerRecord
 import com.salahlock.app.data.db.entity.LocalMasjidEntity
 import com.salahlock.app.data.model.DailyPrayers
 import com.salahlock.app.data.model.PrayerName
-import com.salahlock.app.data.model.PrayerTime
+import com.salahlock.app.alarm.SalahLockConfig
+import com.salahlock.app.data.model.PrayerCalculationConfig
 import com.salahlock.app.data.model.StreakInfo
 import com.salahlock.app.util.PermissionHelper
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.LocalDateTime
+import java.time.ZoneId
 
 data class LockSummary(
     val blockedAppCount: Int = 0,
@@ -26,42 +27,30 @@ data class LockSummary(
 
 data class HomeUiState(
     val todayPrayers: DailyPrayers? = null,
-    val nextPrayer: PrayerTime? = null,
-    val currentPrayer: PrayerTime? = null,
+    val yesterdayPrayers: DailyPrayers? = null,
+    val tomorrowPrayers: DailyPrayers? = null,
+    val calculationConfig: PrayerCalculationConfig? = null,
+    val lockConfig: SalahLockConfig? = null,
     val streakInfo: StreakInfo = StreakInfo(),
     val isLockActive: Boolean = false,
-    val isOffline: Boolean = false,
     val currentTimeMs: Long = System.currentTimeMillis(),
-    val locationMissing: Boolean = false,
+    val prayerDataLoaded: Boolean = false,
     val cityName: String = "",
     val userName: String = "",
     val today: String = LocalDate.now().toString(),
-    /** Pre-computed map of prayer name → isPast (avoids per-frame LocalDateTime.now()) */
-    val isPastMap: Map<PrayerName, Boolean> = emptyMap(),
-    /** Today's prayer completion records keyed by PrayerName */
-    val todayRecords: Map<PrayerName, PrayerRecord> = emptyMap(),
+    val recordsByDate: Map<String, Map<PrayerName, PrayerRecord>> = emptyMap(),
     /** Missing critical permissions (overlay + usage stats) */
     val missingCriticalPermissions: Boolean = false,
     /** Missing battery optimization exemption */
     val batteryOptimizationNeeded: Boolean = false,
     /** Compact lock summary for the home dashboard card */
     val lockSummary: LockSummary = LockSummary(),
-    /** Sprint E.1 — masjid name when LOCAL_MASJID source is active; blank otherwise */
-    val activeMasjidName: String = "",
     /** Sprint N.3 — lock engine paused until this epoch-millis (0 = not paused) */
     val pauseUntilMs: Long = 0L,
     /** Sprint N.3 — Qibla bearing in whole degrees for the Home dashboard card */
     val qiblaBearing: Int = 0,
     /** SL-004 — Jumma 1 time "HH:mm" for the masjid card (blank = not set) */
     val jummaTime: String = "",
-    /** BM-HOME-PRAYER-UX — the active prayer-time source preference */
-    val prayerSource: com.salahlock.app.data.model.PrayerSource =
-        com.salahlock.app.data.model.PrayerSource.API,
-    /** BM-HOME-PRAYER-UX — saved masjid name regardless of active source (blank = none) */
-    val savedMasjidName: String = "",
-    /** BM-HOME-PRAYER-UX — whether a Local Masjid timetable has been configured */
-    val localMasjidConfigured: Boolean = false,
-    /** Room-backed Local Masjid schedule used whenever [prayerSource] selects it. */
     val localMasjid: LocalMasjidEntity? = null,
 ) {
     val isPaused: Boolean get() = pauseUntilMs > currentTimeMs
@@ -69,7 +58,6 @@ data class HomeUiState(
 
 class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private val app = application as SalahLockApplication
-    private val locationHelper = com.salahlock.app.util.LocationHelper(application)
 
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
@@ -82,10 +70,10 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         tickClock()
         checkLockStatus()
         checkPermissions()
-        startLocationPolling()
+        observeCalculationSettings()
         observeLockSummary()
         observeUserIdentity()
-        observeMasjidName()
+        observeMasjid()
         observePause()
         observeQiblaBearing()
     }
@@ -126,48 +114,29 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { app.userPreferences.setPauseUntil(0L) }
     }
 
-    /**
-     * BM-HOME-PRAYER-UX — switches the active prayer-time source.
-     *
-     * One authoritative preference ([PrayerSourceRepository]); switching never deletes
-     * the saved masjid or the GPS/calculation config. Lock alarms are refreshed
-     * immediately so Home, Next Prayer, Today's Prayers and Salah Lock scheduling all
-     * consume the same effective schedule (no GPS-here / Masjid-there mismatch).
-     */
-    fun setPrayerSource(source: com.salahlock.app.data.model.PrayerSource) {
+    private fun observeMasjid() {
         viewModelScope.launch {
-            app.prayerSourceRepository.setPrayerSource(source)
-            app.refreshPrayerAlarms("home_source_changed")
+            app.prayerSourceRepository.getLocalMasjid().collect { masjid ->
+                _uiState.update { it.copy(localMasjid = masjid) }
+            }
         }
     }
 
-    private fun observeMasjidName() {
-        // Home header / hero location line — masjid name only when LOCAL_MASJID is active.
+    private fun observeCalculationSettings() {
         viewModelScope.launch {
-            app.prayerSourceRepository.getActiveMasjidName().collect { name ->
-                _uiState.update { it.copy(activeMasjidName = name ?: "") }
+            app.prayerTimesRepository.calculationConfig.collect { config ->
+                _uiState.update { it.copy(calculationConfig = config) }
             }
         }
-        // Saved masjid + configured flag — independent of the active source, so the
-        // Local Masjid card and source sheet can show it even while GPS is active.
         viewModelScope.launch {
-            app.prayerSourceRepository.getLocalMasjid().collect { masjid ->
-                _uiState.update {
-                    it.copy(
-                        savedMasjidName = masjid?.masjidName ?: "",
-                        localMasjidConfigured = !masjid?.masjidName.isNullOrBlank(),
-                        localMasjid = masjid,
-                    )
-                }
-            }
-        }
-        // The active source preference itself.
-        viewModelScope.launch {
-            app.prayerSourceRepository.getPrayerSource().collect { source ->
-                _uiState.update { it.copy(prayerSource = source) }
+            app.userPreferences.salahLockConfig.collect { config ->
+                _uiState.update { it.copy(lockConfig = config) }
             }
         }
     }
+
+    fun timetable(startDate: LocalDate, days: Int) =
+        app.prayerTimesRepository.getTimetable(startDate, days)
 
     private fun observeUserIdentity() {
         // BM-AUTH-001: greeting name comes from the Clerk-backed single auth state.
@@ -181,52 +150,8 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun observeCityName() {
         viewModelScope.launch {
-            app.networkObserver.isOnline.collect { online ->
-                _uiState.update { it.copy(isOffline = !online) }
-            }
-        }
-        viewModelScope.launch {
             app.userPreferences.cityName.collect { city ->
                 _uiState.update { it.copy(cityName = city) }
-            }
-        }
-    }
-
-    private fun startLocationPolling() {
-        viewModelScope.launch {
-            while (true) {
-                fetchLocationIfPermitted()
-                delay(4 * 60 * 60 * 1000L) // 4 hours
-            }
-        }
-    }
-
-    fun triggerLocationFetch() {
-        viewModelScope.launch {
-            fetchLocationIfPermitted()
-        }
-    }
-
-    private suspend fun fetchLocationIfPermitted() {
-        val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
-            app,
-            android.Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
-            app,
-            android.Manifest.permission.ACCESS_FINE_LOCATION
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-
-        if (hasCoarse || hasFine) {
-            val locationData = locationHelper.getCurrentLocation()
-            if (locationData != null) {
-                app.userPreferences.setLocation(
-                    lat = locationData.lat,
-                    lng = locationData.lng,
-                    city = locationData.cityName,
-                    mode = "GPS"
-                )
             }
         }
     }
@@ -234,28 +159,22 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
     private fun observeTodayPrayers() {
         viewModelScope.launch {
             combine(
+                app.prayerTimesRepository.getYesterdayPrayers(),
                 app.prayerTimesRepository.getTodayPrayers(),
-                app.prayerTimesRepository.getTomorrowFajr(),
-            ) { daily, tomorrowFajr -> Pair(daily, tomorrowFajr) }
-                .collect { (daily, tomorrowFajr) ->
-                    val locationMissing = daily == null
-                    val now = LocalDateTime.now()
-                    val nextPrayer = daily?.nextPrayerWithTomorrow(now, tomorrowFajr)
-                    val currentPrayer = daily?.currentPrayer(now)
-                    val isPastMap = buildIsPastMap(daily, now)
-                    _uiState.update {
-                        it.copy(
-                            todayPrayers = daily,
-                            nextPrayer = nextPrayer,
-                            currentPrayer = currentPrayer,
-                            locationMissing = locationMissing,
-                            isPastMap = isPastMap,
-                        )
-                    }
+                app.prayerTimesRepository.getTomorrowPrayers(),
+                ::Triple,
+            ).collect { (yesterday, today, tomorrow) ->
+                _uiState.update {
+                    it.copy(
+                        yesterdayPrayers = yesterday,
+                        todayPrayers = today,
+                        tomorrowPrayers = tomorrow,
+                        prayerDataLoaded = true,
+                    )
                 }
+            }
         }
     }
-
     private fun observeStreak() {
         viewModelScope.launch {
             app.streakRepository.observeStreakInfo().collect { info ->
@@ -264,14 +183,24 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeTodayRecords() {
         viewModelScope.launch {
-            val today = LocalDate.now().toString()
-            // Prayer records are device-local & auth-independent — always read __local__.
             val owner = com.salahlock.app.data.db.entity.OwnerIds.LOCAL
-            app.database.prayerRecordDao().observeRecordsForDate(owner, today).collect { records ->
-                val byName = records.associateBy { PrayerName.valueOf(it.prayerName) }
-                _uiState.update { it.copy(todayRecords = byName) }
+            val dao = app.database.prayerRecordDao()
+            _uiState.map { it.today }.distinctUntilChanged().flatMapLatest { today ->
+                val yesterday = LocalDate.parse(today).minusDays(1).toString()
+                combine(
+                    dao.observeRecordsForDate(owner, yesterday),
+                    dao.observeRecordsForDate(owner, today),
+                ) { yesterdayRecords, todayRecords ->
+                    mapOf(
+                        yesterday to yesterdayRecords.associateBy { PrayerName.valueOf(it.prayerName) },
+                        today to todayRecords.associateBy { PrayerName.valueOf(it.prayerName) },
+                    )
+                }
+            }.collect { recordsByDate ->
+                _uiState.update { it.copy(recordsByDate = recordsByDate) }
             }
         }
     }
@@ -290,17 +219,11 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             while (true) {
                 awaitUiVisible()
-                val now = LocalDateTime.now()
                 _uiState.update { state ->
-                    val tomorrowFajr = state.nextPrayer?.takeIf {
-                        it.name == PrayerName.FAJR && state.todayPrayers?.nextPrayer(now) == null
-                    }?.time
+                    val zone = state.calculationConfig?.zone ?: ZoneId.systemDefault()
                     state.copy(
                         currentTimeMs = System.currentTimeMillis(),
-                        nextPrayer = state.todayPrayers?.nextPrayerWithTomorrow(now, tomorrowFajr)
-                            ?: state.nextPrayer,
-                        currentPrayer = state.todayPrayers?.currentPrayer(now),
-                        isPastMap = buildIsPastMap(state.todayPrayers, now),
+                        today = LocalDate.now(zone).toString(),
                     )
                 }
                 // SL-002/SL-014: countdowns display seconds, so the shared clock must
@@ -366,10 +289,5 @@ class HomeViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
         }
-    }
-
-    private fun buildIsPastMap(daily: DailyPrayers?, now: LocalDateTime): Map<PrayerName, Boolean> {
-        if (daily == null) return emptyMap()
-        return daily.toList().associate { it.name to it.time.isBefore(now) }
     }
 }

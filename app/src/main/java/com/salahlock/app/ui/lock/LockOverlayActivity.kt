@@ -10,11 +10,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.viewModels
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.salahlock.app.alarm.AlarmScheduler
 import com.salahlock.app.data.model.PrayerName
-import com.salahlock.app.service.UsageStatsPollingService
 import com.salahlock.app.theme.SalahLockTheme
 import com.salahlock.app.theme.ThemeMode
 import com.salahlock.app.ui.verification.VerificationFlowScreen
+import java.time.LocalDate
 
 /**
  * The full-screen lock overlay shown when a blacklisted app is detected.
@@ -56,21 +57,24 @@ class LockOverlayActivity : ComponentActivity() {
     }
 
     private fun applyIntentState(intent: Intent) {
-        val name = intent.getStringExtra(UsageStatsPollingService.EXTRA_PRAYER_NAME)
-        val prayer = try { PrayerName.valueOf(name ?: "FAJR") } catch (_: Exception) { PrayerName.FAJR }
-        val lockEndMs = intent.getLongExtra(
-            "lock_end_ms",
-            System.currentTimeMillis() + 30 * 60_000L,
-        )
-        viewModel.init(prayer, lockEndMs)
-        android.util.Log.d("LockOverlay", "State applied: prayer=$prayer endMs=$lockEndMs")
+        val prayer = runCatching { PrayerName.valueOf(requireNotNull(intent.getStringExtra(AlarmScheduler.EXTRA_PRAYER_NAME))) }.getOrNull()
+        val date = runCatching { LocalDate.parse(intent.getStringExtra(AlarmScheduler.EXTRA_PRAYER_DATE)) }.getOrNull()
+        val lockEndMs = intent.getLongExtra(AlarmScheduler.EXTRA_LOCK_END_MS, 0L)
+        if (prayer == null || date == null || lockEndMs <= System.currentTimeMillis()) {
+            finish()
+            return
+        }
+        viewModel.init(prayer, lockEndMs, date)
     }
 
     private fun renderContent() {
         setContent {
             SalahLockTheme(themeMode = ThemeMode.DARK) {
                 val state by viewModel.state.collectAsStateWithLifecycle()
-                var inVerification by remember { mutableStateOf(false) }
+                var inVerification by remember(state.prayer, state.prayerDate) { mutableStateOf(false) }
+                LaunchedEffect(state.isLockSessionPresent, state.submissionState, inVerification) {
+                    if (!state.isLockSessionPresent && !inVerification) finish()
+                }
 
                 if (inVerification) {
                     VerificationFlowScreen(

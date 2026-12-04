@@ -15,7 +15,6 @@ import com.salahlock.app.data.backup.BackupRepository
 import com.salahlock.app.data.repository.PrayerSourceRepository
 import com.salahlock.app.data.repository.PrayerTimesRepository
 import com.salahlock.app.data.repository.StreakRepository
-import com.salahlock.app.data.api.ApiClient
 import com.salahlock.app.util.NotificationHelper
 import com.salahlock.app.util.NetworkConnectivityObserver
 import kotlinx.coroutines.CoroutineScope
@@ -32,6 +31,7 @@ class SalahLockApplication : Application(), Configuration.Provider {
     // Manual dependency injection — no Hilt for MVP
     val database by lazy { AppDatabase.getInstance(this) }
     val userPreferences by lazy { UserPreferences(this) }
+    val locationHelper by lazy { com.salahlock.app.util.LocationHelper(this) }
     val networkObserver by lazy { NetworkConnectivityObserver(this) }
 
     /**
@@ -76,11 +76,10 @@ class SalahLockApplication : Application(), Configuration.Provider {
 
     val prayerTimesRepository by lazy {
         PrayerTimesRepository(
-            this,
             userPreferences,
-            database.prayerTimeCacheDao(),
-            ApiClient.aladhanApiService,
             database.localMasjidDao(),
+            resolveZone = locationHelper::resolveZone,
+            resolveCountry = locationHelper::countryForZone,
         )
     }
     val prayerAlarmCoordinator by lazy {

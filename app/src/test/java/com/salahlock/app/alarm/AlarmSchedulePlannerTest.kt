@@ -2,164 +2,101 @@ package com.salahlock.app.alarm
 
 import com.salahlock.app.data.model.DailyPrayers
 import com.salahlock.app.data.model.PrayerName
-import com.salahlock.app.service.isDuplicateLockStart
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
 import java.time.ZoneId
 
 class AlarmSchedulePlannerTest {
     private val date = LocalDate.of(2026, 11, 15)
 
     @Test
-    fun upcoming_excludesPastAndExactBoundary_andKeepsNextDay() {
-        val today = prayers(date)
-        val tomorrow = prayers(date.plusDays(1))
+    fun repeatedPlanningProducesOneAlarmPerPrayerDateAndType() {
+        val tomorrow = date.plusDays(1)
+        val original = AlarmSchedulePlanner.events(listOf(prayers(date), prayers(tomorrow)), null, SalahLockConfig())
+        val repeated = AlarmSchedulePlanner.events(listOf(prayers(date), prayers(date), prayers(tomorrow)), null, SalahLockConfig())
 
-        val result = AlarmSchedulePlanner.upcoming(
-            listOf(today, tomorrow),
-            LocalDateTime.of(date, LocalTime.of(15, 30)),
-        )
-
-        assertEquals(PrayerName.MAGHRIB, result.first().prayer)
-        assertEquals(date.plusDays(1), result.last().time.toLocalDate())
-        assertFalse(result.any { it.prayer == PrayerName.ASR && it.time.toLocalDate() == date })
+        assertEquals(original, repeated)
+        assertEquals(original.size, original.map { it.requestCode }.distinct().size)
+        assertFalse(original.any { it.prayer == PrayerName.SUNRISE })
     }
 
     @Test
-    fun repeatedPlanning_isIdempotentAndHasNoDuplicatePrayerDateIdentity() {
-        val input = listOf(prayers(date), prayers(date))
-        val now = LocalDateTime.of(date, LocalTime.MIDNIGHT)
-        val first = AlarmSchedulePlanner.upcoming(input, now)
-        val second = AlarmSchedulePlanner.upcoming(input, now)
+    fun notificationAndLockTogglesActIndependently() {
+        val config = SalahLockConfig(endingReminderMinutes = 10)
+        val days = listOf(prayers(date))
+        val notificationsOnly = AlarmSchedulePlanner.events(days, null, config.copy(enabledPrayers = emptySet()))
+        assertEquals(setOf(PrayerEventType.ADHAN, PrayerEventType.PRAYER_ENDING_REMINDER, PrayerEventType.MISSED_PRAYER),
+            notificationsOnly.map { it.type }.toSet())
 
-        assertEquals(5, first.size)
-        assertEquals(first, second)
-        assertEquals(
-            AlarmSchedulePlanner.fingerprint(first, 30, ZoneId.of("Asia/Kolkata")),
-            AlarmSchedulePlanner.fingerprint(second, 30, ZoneId.of("Asia/Kolkata")),
-        )
+        val locksOnly = AlarmSchedulePlanner.events(days, null, config, notificationsEnabled = false)
+        assertEquals(setOf(PrayerEventType.LOCK_START, PrayerEventType.LOCK_END), locksOnly.map { it.type }.toSet())
     }
 
     @Test
-    fun scheduleIdentity_doesNotChangeMerelyBecausePrayerTimePassed() {
-        val input = listOf(prayers(date))
-        val identityBefore = AlarmSchedulePlanner.all(input)
-        val identityAfter = AlarmSchedulePlanner.all(input)
+    fun delayedLockStartUsesOriginalDeadlineAndAnExpiredLockIsNeverStarted() {
+        val lock = AlarmSchedulePlanner.events(listOf(prayers(date)), null, SalahLockConfig())
+            .first { it.type == PrayerEventType.LOCK_START }
+        val deadline = lock.at.plusSeconds(30 * 60L)
 
-        assertNotEquals(
-            AlarmSchedulePlanner.upcoming(input, date.atTime(12, 0)),
-            AlarmSchedulePlanner.upcoming(input, date.atTime(16, 0)),
-        )
-        assertEquals(
-            AlarmSchedulePlanner.fingerprint(identityBefore, 30, ZoneId.of("Asia/Kolkata")),
-            AlarmSchedulePlanner.fingerprint(identityAfter, 30, ZoneId.of("Asia/Kolkata")),
-        )
+        assertFalse(lock.isDeliverable(lock.at.minusMillis(1)))
+        assertTrue(lock.isDeliverable(lock.at))
+        assertTrue(lock.isDeliverable(lock.at.plusSeconds(10 * 60L)))
+        assertEquals(deadline, lock.lock?.end)
+        assertFalse(lock.isDeliverable(deadline))
+        assertFalse(lock.isDeliverable(deadline.plusSeconds(1)))
     }
 
     @Test
-    fun changedTriggerOrTimezone_changesScheduleGenerationFingerprint() {
-        val original = AlarmSchedulePlanner.upcoming(
-            listOf(prayers(date)), LocalDateTime.of(date, LocalTime.MIDNIGHT),
-        )
-        val changed = original.map {
-            if (it.prayer == PrayerName.ASR) it.copy(time = it.time.plusMinutes(1)) else it
-        }
-        assertNotEquals(
-            AlarmSchedulePlanner.fingerprint(original, 30, ZoneId.of("Asia/Kolkata")),
-            AlarmSchedulePlanner.fingerprint(changed, 30, ZoneId.of("Asia/Kolkata")),
-        )
-        assertNotEquals(
-            AlarmSchedulePlanner.fingerprint(original, 30, ZoneId.of("Asia/Kolkata")),
-            AlarmSchedulePlanner.fingerprint(original, 30, ZoneId.of("UTC")),
-        )
+    fun staleAndAlreadyDeliveredRegistrationsAreRejected() {
+        val registered = AlarmRegistration(4L, "actual_identity", armed = true)
+        assertTrue(registered.matches(4L, "actual_identity"))
+        assertFalse(registered.matches(3L, "actual_identity"))
+        assertFalse(registered.matches(0L, "actual_identity"))
+        assertFalse(registered.matches(4L, "old_identity"))
+        assertFalse(registered.copy(delivered = true).matches(4L, "actual_identity"))
     }
 
     @Test
-    fun horizonRollover_keepsGenerationWhenOverlappingTriggersAreUnchanged() {
-        val firstWindow = AlarmSchedulePlanner.all(
-            listOf(prayers(date), prayers(date.plusDays(1))),
+    fun overlappingEventsKeepIdentityDuringRollingHorizon() {
+        val original = AlarmSchedulePlanner.events(
+            listOf(prayers(date), prayers(date.plusDays(1))), null, SalahLockConfig(),
         )
-        val rolledWindow = AlarmSchedulePlanner.all(
-            listOf(prayers(date.plusDays(1)), prayers(date.plusDays(2))),
+        val rolled = AlarmSchedulePlanner.events(
+            listOf(prayers(date.plusDays(1)), prayers(date.plusDays(2))), null, SalahLockConfig(),
         )
-
-        assertTrue(
-            AlarmSchedulePlanner.sameGeneration(
-                AlarmSchedulePlanner.generationIdentity(firstWindow, 30, ZoneId.of("Asia/Kolkata")),
-                AlarmSchedulePlanner.generationIdentity(rolledWindow, 30, ZoneId.of("Asia/Kolkata")),
-            ),
-        )
+        val overlapDate = date.plusDays(1)
+        assertEquals(original.filter { it.date == overlapDate }, rolled.filter { it.date == overlapDate })
+        val event = rolled.first()
+        assertNotEquals(registrationIdentity("selected_zone_a", event), registrationIdentity("selected_zone_b", event))
     }
 
     @Test
-    fun overlappingTriggerChange_advancesGeneration() {
-        val original = AlarmSchedulePlanner.all(
-            listOf(prayers(date), prayers(date.plusDays(1))),
-        )
-        val changed = original.map {
-            if (it.prayer == PrayerName.ISHA && it.time.toLocalDate() == date.plusDays(1)) {
-                it.copy(time = it.time.plusMinutes(1))
-            } else it
-        }
-
-        assertFalse(
-            AlarmSchedulePlanner.sameGeneration(
-                AlarmSchedulePlanner.generationIdentity(original, 30, ZoneId.of("Asia/Kolkata")),
-                AlarmSchedulePlanner.generationIdentity(changed, 30, ZoneId.of("Asia/Kolkata")),
-            ),
-        )
+    fun timezoneControlsInstantAndReminderFiresBeforeTheReligiousBoundary() {
+        val daily = prayers(date, ZoneId.of("Asia/Kolkata"))
+        val events = AlarmSchedulePlanner.events(listOf(daily), null, SalahLockConfig(endingReminderMinutes = 10))
+            .filter { it.prayer == PrayerName.FAJR }.associateBy { it.type }
+        assertEquals(Instant.parse("2026-11-14T23:30:00Z"), events.getValue(PrayerEventType.ADHAN).at)
+        assertEquals(Instant.parse("2026-11-15T00:35:00Z"), events.getValue(PrayerEventType.PRAYER_ENDING_REMINDER).at)
+        assertEquals(Instant.parse("2026-11-15T00:45:00Z"), events.getValue(PrayerEventType.MISSED_PRAYER).at)
+        assertEquals(Instant.parse("2026-11-15T00:00:00Z"), events.getValue(PrayerEventType.LOCK_END).at)
     }
 
     @Test
-    fun sourceAndJamaatEdits_produceDistinctRefreshRequests() {
-        assertNotEquals(
-            refreshTriggerKey("coords|method", "API", 1L),
-            refreshTriggerKey("coords|method", "LOCAL_MASJID", 1L),
-        )
-        assertNotEquals(
-            refreshTriggerKey("coords|method", "LOCAL_MASJID", 1L),
-            refreshTriggerKey("coords|method", "LOCAL_MASJID", 2L),
-        )
+    fun editingTheEndReminderKeepsTheAdhanAndLockAlarms() {
+        val days = listOf(prayers(date))
+        val earlier = AlarmSchedulePlanner.events(days, null, SalahLockConfig(endingReminderMinutes = 15))
+        val later = AlarmSchedulePlanner.events(days, null, SalahLockConfig(endingReminderMinutes = 5))
+        val isReminder = { event: ScheduledPrayerEvent -> event.type == PrayerEventType.PRAYER_ENDING_REMINDER }
+        assertEquals(earlier.filterNot(isReminder), later.filterNot(isReminder))
+        assertNotEquals(earlier.filter(isReminder), later.filter(isReminder))
     }
 
-    @Test
-    fun staleEventsAndDuplicateServiceStartsAreRejected() {
-        assertTrue(AlarmEventValidator.isCurrent(4L, 4L))
-        assertFalse(AlarmEventValidator.isCurrent(0L, 4L))
-        assertFalse(AlarmEventValidator.isCurrent(3L, 4L))
-        assertTrue(AlarmEventValidator.isTimely(1_000L, 1_500L))
-        assertFalse(AlarmEventValidator.isTimely(1_000L, 30_000_000L))
-        assertTrue(
-            isDuplicateLockStart(
-                active = true,
-                currentPrayer = PrayerName.ASR,
-                incomingPrayer = PrayerName.ASR,
-                currentGeneration = 4L,
-                incomingGeneration = 4L,
-                currentEndMs = 2_000L,
-                nowMs = 1_000L,
-            ),
-        )
-        assertFalse(
-            isDuplicateLockStart(true, PrayerName.ASR, PrayerName.MAGHRIB, 4L, 4L, 2_000L, 1_000L),
-        )
-    }
-
-    @Test
-    fun requestCodes_areStableAndUniqueAcrossPrayerAndDate() {
-        val asrToday = AlarmScheduler.buildRequestCode(PrayerName.ASR, date)
-        assertEquals(asrToday, AlarmScheduler.buildRequestCode(PrayerName.ASR, date))
-        assertNotEquals(asrToday, AlarmScheduler.buildRequestCode(PrayerName.MAGHRIB, date))
-        assertNotEquals(asrToday, AlarmScheduler.buildRequestCode(PrayerName.ASR, date.plusDays(1)))
-    }
-
-    private fun prayers(day: LocalDate) = DailyPrayers(
+    private fun prayers(day: LocalDate, zone: ZoneId = ZoneId.of("UTC")) = DailyPrayers(
         date = day.toString(),
         fajr = day.atTime(5, 0),
         sunrise = day.atTime(6, 15),
@@ -167,5 +104,7 @@ class AlarmSchedulePlannerTest {
         asr = day.atTime(15, 30),
         maghrib = day.atTime(18, 0),
         isha = day.atTime(19, 30),
+        zone = zone,
+        nextFajrBoundary = day.plusDays(1).atTime(5, 0).atZone(zone).toInstant(),
     )
 }

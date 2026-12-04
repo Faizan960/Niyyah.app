@@ -3,6 +3,8 @@ package com.salahlock.app.data.preferences
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.salahlock.app.data.model.PrayerLocation
+import java.time.ZoneId
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +28,10 @@ class SecurePreferences(
         private const val KEY_USER_LNG = "user_user_lng"
         private const val KEY_CITY_NAME = "city_name"
         private const val KEY_LOCATION_MODE = "location_mode"
+        private const val KEY_LOCATION_LAT = "location_lat_exact"
+        private const val KEY_LOCATION_LNG = "location_lng_exact"
+        private const val KEY_LOCATION_ZONE = "location_zone_id"
+        private const val KEY_LOCATION_COUNTRY = "location_country_code"
     }
 
     /**
@@ -68,10 +74,32 @@ class SecurePreferences(
         )
     }
 
-    private val _userLat = MutableStateFlow(sharedPreferences.getFloat(KEY_USER_LAT, 0f).toDouble())
+    private fun readCoordinate(newKey: String, oldKey: String): Double =
+        sharedPreferences.getString(newKey, null)?.toDoubleOrNull()
+            ?: sharedPreferences.getFloat(oldKey, 0f).toDouble()
+
+    private fun readLocation(): PrayerLocation? {
+        val lat = readCoordinate(KEY_LOCATION_LAT, KEY_USER_LAT)
+        val lng = readCoordinate(KEY_LOCATION_LNG, KEY_USER_LNG)
+        if (!PrayerLocation.validCoordinates(lat, lng)) return null
+        if (lat == 0.0 && lng == 0.0 && !sharedPreferences.contains(KEY_LOCATION_LAT)) return null
+        return PrayerLocation(
+            lat,
+            lng,
+            sharedPreferences.getString(KEY_CITY_NAME, "").orEmpty(),
+            sharedPreferences.getString(KEY_LOCATION_MODE, "GPS") ?: "GPS",
+            sharedPreferences.getString(KEY_LOCATION_ZONE, null),
+            sharedPreferences.getString(KEY_LOCATION_COUNTRY, null),
+        )
+    }
+
+    private val _prayerLocation = MutableStateFlow(readLocation())
+    val prayerLocation: StateFlow<PrayerLocation?> = _prayerLocation.asStateFlow()
+
+    private val _userLat = MutableStateFlow(_prayerLocation.value?.lat ?: 0.0)
     val userLat: StateFlow<Double> = _userLat.asStateFlow()
 
-    private val _userLng = MutableStateFlow(sharedPreferences.getFloat(KEY_USER_LNG, 0f).toDouble())
+    private val _userLng = MutableStateFlow(_prayerLocation.value?.lng ?: 0.0)
     val userLng: StateFlow<Double> = _userLng.asStateFlow()
 
     private val _cityName = MutableStateFlow(sharedPreferences.getString(KEY_CITY_NAME, "") ?: "")
@@ -80,17 +108,35 @@ class SecurePreferences(
     private val _locationMode = MutableStateFlow(sharedPreferences.getString(KEY_LOCATION_MODE, "GPS") ?: "GPS")
     val locationMode: StateFlow<String> = _locationMode.asStateFlow()
 
-    fun setLocation(lat: Double, lng: Double, city: String, mode: String) {
+    @Synchronized
+    fun setLocation(
+        lat: Double,
+        lng: Double,
+        city: String,
+        mode: String,
+        zoneId: String? = null,
+        countryCode: String? = null,
+        onlyIfGps: Boolean = false,
+    ): Boolean {
+        if (onlyIfGps && _locationMode.value != "GPS") return false
+        require(PrayerLocation.validCoordinates(lat, lng))
+        val zone = zoneId?.let { ZoneId.of(it).id }
         sharedPreferences.edit()
             .putFloat(KEY_USER_LAT, lat.toFloat())
             .putFloat(KEY_USER_LNG, lng.toFloat())
             .putString(KEY_CITY_NAME, city)
             .putString(KEY_LOCATION_MODE, mode)
+            .putString(KEY_LOCATION_LAT, lat.toString())
+            .putString(KEY_LOCATION_LNG, lng.toString())
+            .putString(KEY_LOCATION_ZONE, zone)
+            .putString(KEY_LOCATION_COUNTRY, countryCode)
             .apply()
 
         _userLat.value = lat
         _userLng.value = lng
         _cityName.value = city
         _locationMode.value = mode
+        _prayerLocation.value = PrayerLocation(lat, lng, city, mode, zone, countryCode)
+        return true
     }
 }

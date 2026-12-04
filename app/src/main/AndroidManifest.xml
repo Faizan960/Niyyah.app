@@ -138,7 +138,6 @@
             android:exported="true">
             <intent-filter android:priority="100">
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 
@@ -158,14 +157,9 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
                 <action android:name="android.intent.action.TIME_SET" />
                 <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
             </intent-filter>
         </receiver>
-
-        <!-- ── MISSED PRAYER REMINDER RECEIVER ── -->
-        <!-- Fires at prayer_time + lockDurationMin; shows notification only if prayer unverified -->
-        <receiver
-            android:name=".receiver.MissedPrayerReminderReceiver"
-            android:exported="false" />
 
 <!-- ── FILE PROVIDER — backup ZIP sharing via share sheet ── -->
         <provider

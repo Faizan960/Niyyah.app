@@ -27,7 +27,7 @@ class KnowledgeRepository(private val context: Context) {
     private val apiService: HadithApiService by lazy {
         // HTTP logging must never run in release. OkHttp's interceptor uses its own
         // logger (not android.util.Log), so the ProGuard log-stripping rule does not
-        // remove it — gate it explicitly on DEBUG like ApiClient does.
+        // remove it. Gate logging explicitly on DEBUG.
         val logging = HttpLoggingInterceptor().apply {
             level = if (com.salahlock.app.BuildConfig.DEBUG) HttpLoggingInterceptor.Level.BASIC
                     else HttpLoggingInterceptor.Level.NONE

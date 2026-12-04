@@ -109,13 +109,13 @@ fun ProfileScreen(
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     SettingsRowItem(icon = Icons.Outlined.Backup, title = "Backup Settings", subtitle = "Create, restore, auto backup", onClick = { onNavigate("settings/backup") })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    SettingsRowItem(icon = Icons.Outlined.Tune, title = "App Settings", subtitle = "Calculation, adhan, lock duration", onClick = { onNavigate("settings/app") })
+                    SettingsRowItem(icon = Icons.Outlined.Tune, title = "App Settings", subtitle = "Calculation, boundaries and alerts", onClick = { onNavigate("settings/app") })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     // BM-HOME-PRAYER-UX — Prayer time source (GPS ⇄ Local Masjid).
-                    SettingsRowItem(icon = Icons.Outlined.LocationOn, title = "Prayer Time Source", subtitle = "GPS or Local Masjid", onClick = { onNavigate("settings/prayer_source") })
+                    SettingsRowItem(icon = Icons.Outlined.LocationOn, title = "Prayer Location", subtitle = "GPS, city or coordinates", onClick = { onNavigate("settings/prayer_source") })
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
                     // SL-006 — Lock Per Prayer relocated from the App Blocker tab.
-                    SettingsRowItem(icon = Icons.Outlined.Lock, title = "Lock Per Prayer", subtitle = "Enable locking per prayer", onClick = { onNavigate("settings/lock_per_prayer") })
+                    SettingsRowItem(icon = Icons.Outlined.Lock, title = "Salah Lock", subtitle = "Schedule, duration and enabled prayers", onClick = { onNavigate("settings/lock_per_prayer") })
                 }
             }
             item {
@@ -821,18 +821,14 @@ fun ThemePreviewCard(
 @Composable
 fun SettingsSection(state: ProfileUiState, viewModel: ProfileViewModel) {
     SectionTitle("Settings")
-    var showCalcDialog by remember { mutableStateOf(false) }
-
     CardGroup {
-        SettingsRowItem(icon = Icons.Outlined.Calculate, title = "Calculation Method", subtitle = state.calcMethod, onClick = { showCalcDialog = true })
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         
         Row(modifier = Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.NotificationsActive, contentDescription = null, tint = EmeraldPrimary)
             Spacer(modifier = Modifier.width(16.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text("Adhan Alerts", fontWeight = FontWeight.Bold)
-                Text("Lock apps when adhan calls", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Notify at calculated prayer start", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Switch(
                 checked = state.adhanEnabled,
@@ -840,38 +836,9 @@ fun SettingsSection(state: ProfileUiState, viewModel: ProfileViewModel) {
                 colors = SwitchDefaults.colors(checkedThumbColor = EmeraldPrimary, checkedTrackColor = EmeraldPrimary.copy(alpha = 0.3f))
             )
         }
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-        SettingsRowItem(icon = Icons.Outlined.Timer, title = "Lock Duration", subtitle = "${state.lockDurationMin} minutes", onClick = {})
     }
-
-    if (showCalcDialog) {
-        AlertDialog(
-            onDismissRequest = { showCalcDialog = false },
-            title = { Text("Calculation Method") },
-            text = {
-                Column {
-                    val methods = listOf("KARACHI", "ISNA", "MWL", "EGYPT")
-                    methods.forEach { method ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    viewModel.setCalculationMethod(method)
-                                    showCalcDialog = false
-                                }
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(selected = state.calcMethod == method, onClick = null)
-                            Spacer(modifier = Modifier.width(16.dp))
-                            Text(text = method)
-                        }
-                    }
-                }
-            },
-            confirmButton = { TextButton(onClick = { showCalcDialog = false }) { Text("Close") } }
-        )
-    }
+    Spacer(Modifier.height(16.dp))
+    NamaazCalculationSettings()
 }
 
 @Composable
@@ -1084,34 +1051,6 @@ fun BackupSettingsScreen(onBack: () -> Unit) =
 fun AppSettingsScreen(onBack: () -> Unit) =
     SettingsSubPage("App Settings", onBack) { state, vm -> SettingsSection(state, vm) }
 
-/** SL-006 — Lock Per Prayer page. Reuses ProfileViewModel.setPrayerLockEnabled → UserPreferences. */
-@Composable
-fun LockPerPrayerScreen(onBack: () -> Unit) =
-    SettingsSubPage("Lock Per Prayer", onBack) { state, vm ->
-        Text(
-            "Disable locking for specific prayers. Locking stays active for all others.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(vertical = 12.dp),
-        )
-        CardGroup {
-            state.prayerLockEnabled.forEach { (prayer, enabled) ->
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(prayer, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-                    Switch(
-                        checked = enabled,
-                        onCheckedChange = { vm.setPrayerLockEnabled(prayer, it) },
-                        colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = EmeraldPrimary),
-                    )
-                }
-            }
-        }
-    }
-
 /** SL-008/SL-009 — Permission Status page (bottom entry of Settings). ON_RESUME refresh preserved. */
 @Composable
 fun PermissionStatusScreen(onBack: () -> Unit) {
@@ -1141,13 +1080,13 @@ fun PermissionStatusScreen(onBack: () -> Unit) {
 @Composable
 fun HelpCenterScreen(onBack: () -> Unit) {
     val faqs = listOf(
-        "How does Niyyah work?" to "When a prayer time begins, the apps you selected are locked until you confirm your prayer. Confirm from the lock screen or the Home tab.",
+        "How does Niyyah work?" to "Selected apps lock at prayer start or before your saved Jamaat, depending on your settings. Confirm your prayer from the lock screen or Home to unlock early.",
         "Which apps get locked?" to "Only the apps you choose in the Lock Apps tab. Calls, SMS, and essential system apps are never blocked.",
         "How do I verify a prayer?" to "Tap \"I Prayed\" on Home, or complete the short reflection + typed/voice affirmation on the lock screen.",
-        "What is Pause Niyyah?" to "A temporary break (15m–1h or until the next prayer). While paused, no locking or adhan notifications occur. Prayer tracking continues.",
+        "What is Pause Niyyah?" to "A temporary break (15m–1h or until the next prayer). While paused, app locking and Adhan alerts are paused. You can still verify your prayers.",
         "What are emergency overrides?" to "Use one to pause protection for the current prayer in a genuine emergency. Overrides are unlimited, recorded privately on this device, and never count as prayer completion.",
-        "How do local masjid timings work?" to "Enter your masjid's jamaat times in Home → Your Masjid. They replace the calculated times everywhere, including locking.",
-        "Why does Niyyah need Usage Access and Display Over Apps?" to "Usage Access detects which app is open during a prayer window; Display Over Apps shows the prayer reminder over it. Both are used only during prayer windows.",
+        "How do local masjid timings work?" to "Enter your masjid's jamaat times in Home → Your Masjid. These times can be used to start Salah Lock before Jamaat. Prayer starts and Adhan follow the selected calculation method.",
+        "Why does Niyyah need Usage Access and Display Over Apps?" to "Usage Access detects which app is open during a Salah Lock session. Display Over Apps shows the prayer reminder over it. Both are used only during Salah Lock sessions.",
         "Is my data private?" to "Yes. Prayer history, location, and settings stay on your device. Backups are local files you control. Nothing is uploaded.",
     )
     Scaffold(

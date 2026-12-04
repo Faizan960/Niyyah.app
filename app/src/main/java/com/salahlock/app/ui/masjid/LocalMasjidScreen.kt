@@ -5,13 +5,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.salahlock.app.SalahLockApplication
 import com.salahlock.app.data.db.entity.LocalMasjidEntity
-import com.salahlock.app.data.model.PrayerSource
+import com.salahlock.app.alarm.SalahLockSchedule
+import com.salahlock.app.alarm.savedJamaat
+import com.salahlock.app.data.model.DailyPrayers
+import com.salahlock.app.data.model.PrayerName
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -33,7 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -60,6 +65,7 @@ data class LocalMasjidUiState(
     val errorMessage: String? = null,
     /** True once a masjid has been persisted — gates the explicit Delete action. */
     val hasExisting: Boolean = false,
+    val timesToReview: List<PrayerName> = emptyList(),
     /** Set after an explicit, confirmed delete so the screen can navigate back. */
     val deleted: Boolean = false,
 )
@@ -99,69 +105,91 @@ class LocalMasjidViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
         }
+        viewModelScope.launch {
+            combine(
+                repo.getLocalMasjid(),
+                app.prayerTimesRepository.getTodayPrayers(),
+            ) { masjid, day ->
+                if (masjid != null && day != null) invalidJamaatPrayers(masjid, day) else emptyList()
+            }.collect { invalid -> _state.update { it.copy(timesToReview = invalid) } }
+        }
     }
 
     fun update(field: String, value: String) = _state.update { s ->
         when (field) {
-            "name"    -> s.copy(masjidName = value)
-            "fajr"    -> s.copy(fajr = value)
-            "dhuhr"   -> s.copy(dhuhr = value)
-            "asr"     -> s.copy(asr = value)
-            "maghrib" -> s.copy(maghrib = value)
-            "isha"    -> s.copy(isha = value)
-            "jumma1"  -> s.copy(jumma1 = value)
-            "jumma2"  -> s.copy(jumma2 = value)
+            "name"    -> s.copy(masjidName = value, errorMessage = null)
+            "fajr"    -> s.copy(fajr = value, errorMessage = null)
+            "dhuhr"   -> s.copy(dhuhr = value, errorMessage = null)
+            "asr"     -> s.copy(asr = value, errorMessage = null)
+            "maghrib" -> s.copy(maghrib = value, errorMessage = null)
+            "isha"    -> s.copy(isha = value, errorMessage = null)
+            "jumma1"  -> s.copy(jumma1 = value, errorMessage = null)
+            "jumma2"  -> s.copy(jumma2 = value, errorMessage = null)
             else -> s
         }
     }
 
     fun save() {
         val s = _state.value
-        val times = listOf(s.fajr, s.dhuhr, s.asr, s.maghrib, s.isha)
-        val invalidTime = times.firstOrNull { it.isNotBlank() && !isValidTime(it) }
+        if (s.isSaving) return
+        val candidate = LocalMasjidEntity(
+            masjidName = s.masjidName.trim(),
+            fajr = s.fajr.trim(),
+            dhuhr = s.dhuhr.trim(),
+            asr = s.asr.trim(),
+            maghrib = s.maghrib.trim(),
+            isha = s.isha.trim(),
+            enabled = true,
+        )
+        val prayerTimes = PrayerName.entries.mapNotNull(candidate::savedJamaat)
+        val error = when {
+            candidate.masjidName.isBlank() -> "Enter the masjid name."
+            prayerTimes.all { it.isBlank() } && s.jumma1.isBlank() && s.jumma2.isBlank() ->
+                "Enter at least one Jamaat time."
+            (prayerTimes + listOf(s.jumma1, s.jumma2)).any { it.isNotBlank() && !isValidTime(it) } ->
+                "Check that all entered times use hours and minutes from the time picker."
+            else -> null
+        }
+        if (error != null) {
+            _state.update { it.copy(errorMessage = error) }
+            return
+        }
 
-        if (s.masjidName.isBlank()) {
-            _state.update { it.copy(errorMessage = "Please enter the masjid name.") }
-            return
-        }
-        if (times.any { it.isBlank() }) {
-            _state.update { it.copy(errorMessage = "Please enter all five prayer times.") }
-            return
-        }
-        if (invalidTime != null) {
-            _state.update { it.copy(errorMessage = "Invalid time format: \"$invalidTime\". Use HH:mm (e.g. 04:30).") }
-            return
-        }
-
+        _state.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            _state.update { it.copy(isSaving = true, errorMessage = null) }
-            repo.saveLocalMasjid(
-                LocalMasjidEntity(
-                    masjidName = s.masjidName.trim(),
-                    fajr = s.fajr.trim(),
-                    dhuhr = s.dhuhr.trim(),
-                    asr = s.asr.trim(),
-                    maghrib = s.maghrib.trim(),
-                    isha = s.isha.trim(),
-                    enabled = true,
-                )
-            )
-            // SL-004 — Jumma persisted in DataStore alongside the Room timetable.
-            app.userPreferences.setJummaTimes(s.jumma1, s.jumma2)
-            repo.setPrayerSource(PrayerSource.LOCAL_MASJID)
-            app.refreshPrayerAlarms("local_masjid_saved")
-            _state.update { it.copy(isSaving = false, saveSuccess = true) }
+            try {
+                val existing = repo.getLocalMasjidOnce()
+                val changedPrayers = PrayerName.entries.filter { prayer ->
+                    val newTime = candidate.savedJamaat(prayer)
+                    !newTime.isNullOrBlank() && newTime != existing?.savedJamaat(prayer)?.trim()
+                }
+                if (changedPrayers.isNotEmpty()) {
+                    val day = app.prayerTimesRepository.getTodayPrayers().first()
+                    if (day == null) {
+                        _state.update { it.copy(errorMessage = "Set a prayer location with available times to check the Jamaat timetable.") }
+                        return@launch
+                    }
+                    val invalid = invalidJamaatPrayers(candidate, day).filter { it in changedPrayers }
+                    if (invalid.isNotEmpty()) {
+                        val names = invalid.joinToString { it.displayName }
+                        _state.update { it.copy(errorMessage = "Check $names Jamaat against today's prayer windows.") }
+                        return@launch
+                    }
+                }
+                repo.saveLocalMasjid(candidate)
+                app.userPreferences.setJummaTimes(s.jumma1, s.jumma2)
+                app.refreshPrayerAlarms("local_masjid_saved")
+                _state.update { it.copy(saveSuccess = true) }
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                _state.update { it.copy(errorMessage = "Could not update the Jamaat timetable. Try saving again.") }
+            } finally {
+                _state.update { it.copy(isSaving = false) }
+            }
         }
     }
 
-    fun clearError() = _state.update { it.copy(errorMessage = null) }
-
-    /**
-     * Explicit, destructive removal of the saved masjid. Only reached from the
-     * confirmed "Delete saved masjid" action — switching source to GPS never calls
-     * this. [PrayerSourceRepository.clearLocalMasjid] deletes the row and resets the
-     * active source to API so GPS keeps working afterwards.
-     */
     fun deleteMasjid() {
         viewModelScope.launch {
             repo.clearLocalMasjid()
@@ -170,43 +198,17 @@ class LocalMasjidViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    /**
-     * Pre-fills Jamaat fields from today's calculated starts as an explicit draft.
-     * Once saved, these values become the active schedule while Local Masjid is selected.
-     */
-    fun importApiTimes() {
-        viewModelScope.launch {
-            val daily = app.prayerTimesRepository.getTodayPrayers().first() ?: run {
-                _state.update { it.copy(errorMessage = "Prayer times unavailable — set your location first.") }
-                return@launch
-            }
-            val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
-            _state.update {
-                it.copy(
-                    fajr = daily.fajr.format(fmt),
-                    dhuhr = daily.dhuhr.format(fmt),
-                    asr = daily.asr.format(fmt),
-                    maghrib = daily.maghrib.format(fmt),
-                    isha = daily.isha.format(fmt),
-                )
-            }
-        }
+    fun acknowledgeExit() {
+        _state.update { it.copy(saveSuccess = false, deleted = false) }
     }
 }
 
-// ── Screen ─────────────────────────────────────────────────────────────────────
+internal fun invalidJamaatPrayers(masjid: LocalMasjidEntity, day: DailyPrayers): List<PrayerName> =
+    PrayerName.entries.filter { prayer ->
+        val saved = masjid.savedJamaat(prayer)
+        !saved.isNullOrBlank() && day.window(prayer)?.let { SalahLockSchedule.validJamaat(it, saved) } == null
+    }
 
-/**
- * Add / Edit local masjid prayer timetable.
- *
- * Fields: Masjid Name, Fajr, Dhuhr, Asr, Maghrib, Isha.
- * Times use free-text "HH:mm" input (24-hour). No Sunrise / Midnight / Imsak collected.
- *
- * Saving:
- *  - upserts [LocalMasjidEntity] (id = 1)
- *  - switches [PrayerSource] to LOCAL_MASJID
- *  - navigates back — prayer times update immediately via Flow
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LocalMasjidScreen(
@@ -217,7 +219,10 @@ fun LocalMasjidScreen(
 
     // Auto-navigate back on save success or after an explicit delete.
     LaunchedEffect(state.saveSuccess, state.deleted) {
-        if (state.saveSuccess || state.deleted) onBack()
+        if (state.saveSuccess || state.deleted) {
+            viewModel.acknowledgeExit()
+            onBack()
+        }
     }
 
     Scaffold(
@@ -245,11 +250,19 @@ fun LocalMasjidScreen(
             Spacer(Modifier.height(8.dp))
 
             Text(
-                text = "Enter your local masjid's congregation times. When saved, Home, prayer notifications, and SalahLock alarms switch to this schedule immediately.",
+                text = "Enter your masjid's announced Jamaat times. Salah Lock can use these times when you select Before Jamaat in its settings.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
+            if (state.timesToReview.isNotEmpty()) {
+                val names = state.timesToReview.joinToString { it.displayName }
+                Text(
+                    "Review saved $names Jamaat times against today's prayer windows.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
             // Error message
             if (state.errorMessage != null) {
                 Surface(
@@ -280,36 +293,12 @@ fun LocalMasjidScreen(
                 ),
             )
 
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "JAMAAT TIMES",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MutedSage,
-                    letterSpacing = 1.5.sp,
-                )
-                // QoL — fill from current calculated/API times, then edit the differences
-                Text(
-                    text = "Use calculated starts as draft",
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { viewModel.importApiTimes() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = EmeraldPrimary,
-                )
-            }
-
             Text(
-                text = "This copies today's calculated prayer starts into the Jamaat fields as a starting point. Review and adjust them to your masjid's congregation timetable before saving.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = "JAMAAT TIMES",
+                style = MaterialTheme.typography.labelSmall,
+                color = MutedSage,
+                letterSpacing = 1.5.sp,
             )
-
             // Which prayer's picker is open (null = none). Stored value is "HH:mm" 24h.
             var editingKey by remember { mutableStateOf<String?>(null) }
 
@@ -357,7 +346,11 @@ fun LocalMasjidScreen(
                     label = entry.first,
                     initial = entry.second,
                     onConfirm = { h, m ->
-                        viewModel.update(key, "%02d:%02d".format(h, m))
+                        viewModel.update(key, String.format(java.util.Locale.ROOT, "%02d:%02d", h, m))
+                        editingKey = null
+                    },
+                    onClear = {
+                        viewModel.update(key, "")
                         editingKey = null
                     },
                     onDismiss = { editingKey = null },
@@ -406,7 +399,7 @@ fun LocalMasjidScreen(
                         text = {
                             Text(
                                 "This permanently removes “${state.masjidName.ifBlank { "your masjid" }}” and its saved prayer times. " +
-                                    "Niyyah will switch to GPS / calculated times. This cannot be undone."
+                                    "Before-Jamaat locks will fall back to calculated prayer starts."
                             )
                         },
                         confirmButton = {
@@ -504,6 +497,7 @@ private fun M3TimePickerDialog(
     label: String,
     initial: String,
     onConfirm: (hour: Int, minute: Int) -> Unit,
+    onClear: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -524,12 +518,12 @@ private fun M3TimePickerDialog(
             color = MaterialTheme.colorScheme.surface,
             tonalElevation = 6.dp,
             modifier = Modifier
-                .padding(24.dp)
+                .padding(16.dp)
                 .widthIn(max = 360.dp),
         ) {
             Column(
                 modifier = Modifier
-                    .padding(24.dp)
+                    .padding(16.dp)
                     .verticalScroll(rememberScrollState()),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -557,6 +551,7 @@ private fun M3TimePickerDialog(
                         )
                     }
                     Spacer(Modifier.weight(1f))
+                    if (initial.isNotBlank()) TextButton(onClick = onClear) { Text("Clear") }
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     Spacer(Modifier.width(4.dp))
                     TextButton(onClick = { onConfirm(state.hour, state.minute) }) {

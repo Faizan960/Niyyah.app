@@ -31,6 +31,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.salahlock.app.theme.MotionTokens
 import com.salahlock.app.theme.SalahLockTheme
 import com.salahlock.app.ui.blacklist.AppBlacklistScreen
@@ -53,12 +56,27 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        val application = application as SalahLockApplication
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (isActive) {
+                    if (application.userPreferences.onboardingDone.first()) {
+                        application.locationHelper.saveGpsLocation(application.userPreferences)
+                    }
+                    delay(30 * 60 * 1_000L)
+                }
+            }
+        }
 
         // Gather UMP consent first (needs an Activity). Once resolved, and only if
         // ads may be requested, initialize AdMob + warm the daily interstitial.
@@ -219,7 +237,10 @@ fun MainAppContent() {
             com.salahlock.app.ui.profile.AppSettingsScreen(onBack = { navController.popBackStack() })
         }
         composable("settings/lock_per_prayer") {
-            com.salahlock.app.ui.profile.LockPerPrayerScreen(onBack = { navController.popBackStack() })
+            com.salahlock.app.ui.profile.SalahLockSettingsScreen(
+                onBack = { navController.popBackStack() },
+                onConfigureMasjid = { navController.navigate("local_masjid_setup") },
+            )
         }
         composable("settings/permissions") {
             com.salahlock.app.ui.profile.PermissionStatusScreen(onBack = { navController.popBackStack() })
@@ -234,9 +255,8 @@ fun MainAppContent() {
         composable("local_masjid_setup") {
             LocalMasjidScreen(onBack = { navController.popBackStack() })
         }
-        // BM-HOME-PRAYER-UX — Prayer time source settings (GPS ⇄ Local Masjid).
         composable("settings/prayer_source") {
-            com.salahlock.app.ui.masjid.PrayerSourceSettingsScreen(
+            com.salahlock.app.ui.profile.PrayerLocationSettingsScreen(
                 onBack = { navController.popBackStack() },
                 onConfigureMasjid = { navController.navigate("local_masjid_setup") },
             )
@@ -439,6 +459,7 @@ private fun MainTabsContent(navController: androidx.navigation.NavController) {
                     onNavigateToAzkar = { navController.navigate("azkar") },
                     onNavigateToBookmarks = { navController.navigate("bookmarks") },
                     onNavigateToLocalMasjid = { navController.navigate("local_masjid_setup") },
+                    onNavigateToPrayerSettings = { navController.navigate("settings/prayer_source") },
                 )
                 // Lock Apps tab — reuses AppBlacklistScreen (no back arrow in tab mode)
                 1 -> AppBlacklistScreen(onNavigateBack = null)

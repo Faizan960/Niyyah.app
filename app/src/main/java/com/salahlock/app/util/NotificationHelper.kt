@@ -23,9 +23,6 @@ object NotificationHelper {
     const val MISSED_PRAYER_CHANNEL_ID = "salahlock_missed_prayer"
     const val LOCK_CHANNEL_ID        = "salahlock_lock_channel"
 
-    /** Default delay before firing a missed-prayer reminder (minutes). Configurable via Settings later. */
-    const val DEFAULT_MISSED_PRAYER_DELAY_MIN = 20
-
     private const val TAG = "NotificationHelper"
 
     // ── Channel Registration ──────────────────────────────────────────────────
@@ -53,7 +50,7 @@ object NotificationHelper {
                 "Prayer Reminders",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Gentle reminders before prayer time"
+                description = "Reminders before a prayer window ends"
                 enableVibration(false)
             }
         )
@@ -64,7 +61,7 @@ object NotificationHelper {
                 "Prayer Follow-ups",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "A gentle follow-up if a prayer window passes"
+                description = "A follow-up after a prayer window ends"
                 enableVibration(false)
             }
         )
@@ -115,21 +112,6 @@ object NotificationHelper {
         vibrate(context)
     }
 
-    fun cancelAdhanNotification(context: Context, prayer: PrayerName) {
-        context.getSystemService(NotificationManager::class.java)
-            .cancel(prayer.ordinal + 100)
-        Log.d(TAG, "[NOTIFICATION] ${prayer.name} prayer-start notification cancelled")
-    }
-
-    fun cancelPrayerLifecycleNotifications(context: Context) {
-        val manager = context.getSystemService(NotificationManager::class.java)
-        PrayerName.entries.forEach { prayer ->
-            manager.cancel(prayer.ordinal + 100)
-            manager.cancel(prayer.ordinal + 200)
-        }
-        manager.cancel(com.salahlock.app.service.UsageStatsPollingService.NOTIFICATION_ID)
-    }
-
     // ── Missed Prayer Notification ────────────────────────────────────────────
     fun showMissedPrayerReminder(context: Context, prayer: PrayerName) {
         val tapIntent = PendingIntent.getActivity(
@@ -153,6 +135,22 @@ object NotificationHelper {
         Log.d(TAG, "Missed prayer reminder shown for ${prayer.displayName}")
     }
 
+    fun showPrayerEndingReminder(context: Context, prayer: PrayerName, minutes: Int) {
+        val tapIntent = PendingIntent.getActivity(
+            context, prayer.ordinal + 300, Intent(context, MainActivity::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        val unit = if (minutes == 1) "minute" else "minutes"
+        val notification = NotificationCompat.Builder(context, REMINDER_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_salahlock_notification)
+            .setContentTitle("${prayer.displayName} ends in $minutes $unit")
+            .setCategory(NotificationCompat.CATEGORY_REMINDER)
+            .setContentIntent(tapIntent)
+            .setAutoCancel(true)
+            .build()
+        context.getSystemService(NotificationManager::class.java).notify(prayer.ordinal + 300, notification)
+    }
+
     // ── Vibration ─────────────────────────────────────────────────────────────
     private fun vibrate(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -168,4 +166,3 @@ object NotificationHelper {
         }
     }
 }
-

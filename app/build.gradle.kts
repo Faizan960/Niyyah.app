@@ -159,6 +159,14 @@ kotlin {
     jvmToolchain(17)
 }
 
+// Adhan2 publishes Java 21 bytecode. Android still targets Java 17 through D8.
+val testJavaLauncher = extensions.getByType<JavaToolchainService>().launcherFor {
+    languageVersion.set(JavaLanguageVersion.of(21))
+}
+tasks.withType<Test>().configureEach {
+    javaLauncher.set(testJavaLauncher)
+}
+
 dependencies {
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
@@ -214,7 +222,7 @@ dependencies {
     // Adhan (prayer times)
     implementation(libs.adhan)
 
-    // Retrofit & OkHttp (Aladhan API)
+    // Retrofit & OkHttp (Hadith API)
     implementation("com.squareup.retrofit2:retrofit:2.11.0")
     implementation("com.squareup.retrofit2:converter-gson:2.11.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

@@ -3,8 +3,6 @@ package com.salahlock.app.ui.onboarding
 import android.Manifest
 import android.content.Intent
 import android.os.Build
-import android.location.Geocoder
-import android.location.LocationManager
 import android.net.Uri
 import android.provider.Settings
 import android.util.Log
@@ -39,6 +37,11 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.salahlock.app.ui.masjid.LocalMasjidScreen
+import com.salahlock.app.ui.profile.PrayerLocationControls
+import com.salahlock.app.ui.profile.SalahLockScheduleSettings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -51,7 +54,6 @@ import com.salahlock.app.verification.VerificationMethod
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 private const val TAG = "OnboardingPermissions"
 
@@ -62,33 +64,20 @@ private const val TAG = "OnboardingPermissions"
 // 3 = Display Over Apps
 // 4 = Battery Optimization
 // 5 = Choose Apps To Lock   (only after all permissions)
-// 6 = Verification Method
-private const val TOTAL_STEPS = 7
+// 6 = Salah Lock schedule
+// 7 = Verification Method
+private const val TOTAL_STEPS = 8
 
 @Composable
 fun OnboardingScreen(onComplete: () -> Unit) {
     val context = LocalContext.current
     val appContext = context.applicationContext
     val lifecycleOwner = LocalLifecycleOwner.current
-    val scope = rememberCoroutineScope()
-
-    // Always start at step 0 (Welcome) on first install.
-    // firstIncompleteOnboardingStep handles returning users (e.g., re-opened mid-onboarding).
-    var step by rememberSaveable {
-        mutableIntStateOf(
-            if (PermissionHelper.hasCriticalPermissions(appContext)) {
-                // All critical permissions already granted — skip to battery step
-                4
-            } else {
-                0
-            }
-        )
-    }
+    var step by rememberSaveable { mutableIntStateOf(0) }
     var permissionState by remember { mutableStateOf(readPermissionState(appContext)) }
     var usageSettingsOpened by rememberSaveable { mutableStateOf(false) }
     var overlaySettingsOpened by rememberSaveable { mutableStateOf(false) }
-    var gpsDetecting by remember { mutableStateOf(false) }
-    var gpsError by remember { mutableStateOf<String?>(null) }
+    var configuringMasjid by rememberSaveable { mutableStateOf(false) }
 
     fun refreshPermissions(reason: String) {
         val after = readPermissionState(appContext)
@@ -122,15 +111,6 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    // Permission launchers
-    val locationLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { results ->
-        refreshPermissions("locationResult")
-        if (results.values.any { it }) step++
-        else step++ // Advance even if denied — user can set manually in settings
     }
 
     // Android 13+ requires POST_NOTIFICATIONS at runtime. We request it between Welcome
@@ -217,64 +197,11 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                             step++
                         }
                     })
-                    1 -> LocationStep(
-                        isGranted = permissionState.locationGranted,
-                        gpsDetecting = gpsDetecting,
-                        gpsError = gpsError,
-                        onRequestLocation = {
-                            gpsError = null
-                            locationLauncher.launch(arrayOf(
-                                Manifest.permission.ACCESS_COARSE_LOCATION,
-                                Manifest.permission.ACCESS_FINE_LOCATION,
-                            ))
-                        },
-                        onDetectGps = {
-                            if (!permissionState.locationGranted) {
-                                locationLauncher.launch(arrayOf(
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                ))
-                            } else {
-                                gpsDetecting = true
-                                gpsError = null
-                                scope.launch {
-                                    try {
-                                        val app = appContext as SalahLockApplication
-                                        val locationClient = com.salahlock.app.util.LocationClient(appContext)
-                                        val location = locationClient.getCurrentLocation()
-                                        if (location != null) {
-                                            val cityName = withContext(Dispatchers.IO) {
-                                                try {
-                                                    @Suppress("DEPRECATION")
-                                                    Geocoder(appContext, Locale.getDefault())
-                                                        .getFromLocation(location.latitude, location.longitude, 1)
-                                                        ?.firstOrNull()?.locality ?: "Unknown"
-                                                } catch (_: Exception) { "Unknown" }
-                                            }
-                                            app.userPreferences.setLocation(
-                                                lat = location.latitude,
-                                                lng = location.longitude,
-                                                city = cityName,
-                                                mode = "GPS",
-                                            )
-                                        } else {
-                                            gpsError = "Could not detect location. Please try again."
-                                        }
-                                    } catch (e: Exception) {
-                                        gpsError = "Location error: ${e.localizedMessage}"
-                                    } finally {
-                                        gpsDetecting = false
-                                    }
-                                }
-                            }
-                        },
-                        onSkip = { step++ },
-                        onNext = { step++ },
-                    )
+                    1 -> LocationStep(onNext = { step++ })
                     2 -> PermissionStep(
                         title = "App Usage Access",
                         arabicText = "المراقبة",
-                        description = "Niyyah needs to see which app is open so it can show the prayer reminder when you open a distracting app during prayer time.\n\nThis is used ONLY during active prayer windows — not 24/7.",
+                        description = "Niyyah needs to see which app is open so it can show the prayer reminder when you open a selected app during a Salah Lock session.\n\nThis is used during active Salah Lock sessions.",
                         buttonText = "Open Settings",
                         onGrant = {
                             Log.d(TAG, "Opening Usage Access settings.")
@@ -322,15 +249,32 @@ fun OnboardingScreen(onComplete: () -> Unit) {
                         onContinue = { step++ },
                         onSkip = { step++ },
                     )
-                    6 -> VerificationMethodStep(onComplete = onComplete)
+                    6 -> Column(
+                        Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(bottom = 24.dp),
+                    ) {
+                        Text("Salah Lock", style = MaterialTheme.typography.headlineMedium)
+                        Spacer(Modifier.height(12.dp))
+                        SalahLockScheduleSettings(
+                            onConfigureMasjid = { configuringMasjid = true },
+                            onSaved = { step++ },
+                        )
+                    }
+                    7 -> VerificationMethodStep(onComplete = onComplete)
                 }
             }
+        }
+    }
+    if (configuringMasjid) {
+        Dialog(
+            onDismissRequest = { configuringMasjid = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            LocalMasjidScreen(onBack = { configuringMasjid = false })
         }
     }
 }
 
 private data class OnboardingPermissionState(
-    val locationGranted: Boolean,
     val usageStatsGranted: Boolean,
     val overlayGranted: Boolean,
     val batteryOptimizationIgnored: Boolean,
@@ -339,7 +283,6 @@ private data class OnboardingPermissionState(
 
 private fun readPermissionState(context: android.content.Context): OnboardingPermissionState =
     OnboardingPermissionState(
-        locationGranted = PermissionHelper.hasLocationPermission(context),
         usageStatsGranted = PermissionHelper.hasUsageStatsPermission(context),
         overlayGranted = PermissionHelper.canDrawOverlays(context),
         batteryOptimizationIgnored = PermissionHelper.isBatteryOptimizationIgnored(context),
@@ -412,112 +355,15 @@ fun WelcomeStep(onNext: () -> Unit) {
 }
 
 @Composable
-fun LocationStep(
-    isGranted: Boolean,
-    gpsDetecting: Boolean,
-    gpsError: String?,
-    onRequestLocation: () -> Unit,
-    onDetectGps: () -> Unit,
-    onSkip: () -> Unit,
-    onNext: () -> Unit,
-) {
+private fun LocationStep(onNext: () -> Unit) {
     Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("القبلة", fontFamily = FontFamily.Serif, fontSize = 64.sp, color = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f))
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "Location",
-            style = MaterialTheme.typography.headlineMedium,
-            color = MaterialTheme.colorScheme.onBackground,
-            fontWeight = FontWeight.SemiBold,
-        )
-        Spacer(Modifier.height(20.dp))
-        Text(
-            "Niyyah needs your location to calculate accurate prayer times for your city.\n\nYour location is stored locally on your device only — never uploaded.",
-            style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            textAlign = TextAlign.Center,
-            lineHeight = 26.sp,
-        )
-        Spacer(Modifier.weight(1f))
-
-        if (isGranted) {
-            // Permission granted — show GPS detect option
-            Card(
-                shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(containerColor = SuccessGreen.copy(alpha = 0.12f)),
-                border = BorderStroke(1.dp, SuccessGreen.copy(alpha = 0.35f)),
-                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
-            ) {
-                Text(
-                    "✓ Location permission granted",
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SuccessLight,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Button(
-                onClick = onDetectGps,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.background,
-                ),
-            ) {
-                if (gpsDetecting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.background,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Text("Detect My Location", fontWeight = FontWeight.Bold)
-                }
-            }
-            gpsError?.let {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = RustLight,
-                    textAlign = TextAlign.Center,
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Button(
-                onClick = onNext,
-                modifier = Modifier.fillMaxWidth().height(52.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) {
-                Text("Continue →", fontWeight = FontWeight.Bold)
-            }
-        } else {
-            Button(
-                onClick = onRequestLocation,
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.tertiary,
-                    contentColor = MaterialTheme.colorScheme.background,
-                ),
-            ) {
-                Text("Grant Location", fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(12.dp))
-            TextButton(onClick = onSkip) {
-                Text(
-                    "Skip for now (set manually in Settings)",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                )
-            }
-        }
+        Text("Prayer location", style = MaterialTheme.typography.headlineMedium)
+        PrayerLocationControls()
+        Spacer(Modifier.height(12.dp))
+        Button(onClick = onNext, modifier = Modifier.fillMaxWidth()) { Text("Continue") }
     }
 }
 
