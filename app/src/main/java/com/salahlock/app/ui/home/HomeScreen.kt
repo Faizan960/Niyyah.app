@@ -3,7 +3,6 @@ package com.salahlock.app.ui.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
@@ -75,6 +72,7 @@ fun HomeScreen(
     onNavigateToBookmarks: () -> Unit,
     onNavigateToLocalMasjid: () -> Unit,
     onNavigateToPrayerSettings: () -> Unit,
+    onNavigateToNotificationSettings: () -> Unit,
     viewModel: HomeViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -141,17 +139,22 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        HomeHeader(isLight = isLight, onAvatarClick = onNavigateToProfile)
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+                .padding(top = 24.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            GreetingBlock(userName = state.userName, date = today)
+            GreetingBlock(
+                userName = state.userName,
+                date = today,
+                zone = daily?.zone ?: ZoneId.systemDefault(),
+                onAvatarClick = onNavigateToProfile,
+                onNotificationsClick = onNavigateToNotificationSettings,
+            )
 
             focus?.let { (focusDay, name) ->
                 val window = focusDay.window(name)
@@ -167,7 +170,6 @@ fun HomeScreen(
                     }
                     .minByOrNull { it.start }
                 NextPrayerHero(
-                    isLight = isLight,
                     label = if (active == null) "NEXT PRAYER" else "CURRENT PRAYER",
                     prayerName = name.displayName,
                     arabicName = name.arabicName,
@@ -193,7 +195,6 @@ fun HomeScreen(
 
             daily?.let {
                 PrayerTimeline(
-                    isLight = isLight,
                     daily = it,
                     masjid = state.localMasjid,
                     records = records,
@@ -320,40 +321,18 @@ fun HomeScreen(
     }
 }
 
-// ── Header: NIYYAH wordmark centered · Clerk avatar right ─────────────────────
 @Composable
-private fun HomeHeader(isLight: Boolean, onAvatarClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 48dp spacer balances the avatar so the wordmark stays optically centered.
-        Spacer(Modifier.size(48.dp))
-        Text(
-            text = "NIYYAH",
-            modifier = Modifier.weight(1f),
-            // §5 — brand wordmark: Manrope, but keeps its uppercase, emerald + wide tracking.
-            fontFamily = NiyyahDisplay,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
-            letterSpacing = 4.sp,
-            color = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright,
-            textAlign = TextAlign.Center,
-        )
-        com.salahlock.app.ui.navigation.ProfileAvatar(onClick = onAvatarClick)
-    }
-}
-
-// ── Greeting + Hijri/Gregorian date ──────────────────────────────────────────
-@Composable
-private fun GreetingBlock(userName: String, date: LocalDate) {
-    val hijriDate = remember(date) {
+private fun GreetingBlock(
+    userName: String,
+    date: LocalDate,
+    zone: ZoneId,
+    onAvatarClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
+) {
+    val hijriDate = remember(date, zone) {
         runCatching {
-            val cal = android.icu.util.IslamicCalendar()
-            cal.timeInMillis = date.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+            val cal = android.icu.util.IslamicCalendar(android.icu.util.TimeZone.getTimeZone(zone.id))
+            cal.timeInMillis = date.atStartOfDay(zone).toInstant().toEpochMilli()
             val day = cal.get(android.icu.util.Calendar.DAY_OF_MONTH)
             val year = cal.get(android.icu.util.Calendar.YEAR)
             val months = listOf(
@@ -367,32 +346,54 @@ private fun GreetingBlock(userName: String, date: LocalDate) {
     val gregorian = remember(date) {
         date.format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
     }
-    val firstName = userName.split(" ").firstOrNull().orEmpty()
 
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = if (firstName.isBlank()) "Assalamu Alaikum." else "Assalamu Alaikum, $firstName.",
-            // §4 — the greeting is the primary display moment: confident Manrope Bold.
-            fontFamily = NiyyahDisplay,
-            fontWeight = FontWeight.Bold,
-            fontSize = 34.sp,
-            lineHeight = 40.sp,
-            letterSpacing = (-0.5).sp,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = listOf(hijriDate, gregorian).filter { it.isNotBlank() }.joinToString("   •   "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        val firstName = userName.substringBefore(' ').trim()
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Assalamu Alaikum",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = if (firstName.isBlank()) "Welcome back" else "Welcome back, $firstName",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = listOf(gregorian, hijriDate).filter(String::isNotBlank).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                onClick = onNotificationsClick,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Outlined.NotificationsNone,
+                        contentDescription = "Notification settings",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            com.salahlock.app.ui.navigation.ProfileAvatar(onClick = onAvatarClick)
+        }
     }
 }
 
 // ── Next-prayer hero ─────────────────────────────────────────────────────────
 @Composable
 private fun NextPrayerHero(
-    isLight: Boolean,
     label: String,
     prayerName: String,
     arabicName: String,
@@ -400,8 +401,8 @@ private fun NextPrayerHero(
     endString: String,
     jamaatString: String?,
     lockString: String?,
-    remaining: String,
     countdownLabel: String,
+    remaining: String,
     sourceLabel: String,
     progress: Float,
     verifyPrayerName: String?,
@@ -410,167 +411,106 @@ private fun NextPrayerHero(
     onSourceClick: () -> Unit,
     onDetails: () -> Unit,
 ) {
-    val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
-    val heroBg = if (isLight) Color(0xFFFBF8F1) else Color(0xFF0F1714)
-    val heroBorder = if (isLight) LightDivider else Color(0xFF25332E)
-    val nameColor = if (isLight) Navy else DarkTextPrimary
+    val accent = MaterialTheme.colorScheme.primary
+    val heroBg = MaterialTheme.colorScheme.primaryContainer
+    val heroBorder = MaterialTheme.colorScheme.outline
+    val nameColor = MaterialTheme.colorScheme.onPrimaryContainer
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val sunColor = if (isLight) GoldAccent else StitchGold
 
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(heroBg)
-            .border(1.dp, heroBorder, RoundedCornerShape(28.dp)),
+            .border(1.dp, heroBorder, RoundedCornerShape(32.dp)),
     ) {
-        Column(Modifier.padding(22.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Outlined.Mosque,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
+        Row(
+            modifier = Modifier.padding(25.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
-                        letterSpacing = 1.5.sp,
-                        color = accent,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = prayerName,
-                        // §7 — prayer name is the card headline: Manrope Bold.
-                        fontFamily = NiyyahDisplay,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 34.sp,
-                        lineHeight = 38.sp,
-                        letterSpacing = (-0.5).sp,
-                        color = nameColor,
-                    )
-                    Text(arabicName, style = MaterialTheme.typography.titleMedium, color = muted)
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onDetails),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            timeString,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent,
-                        )
-                    }
-                    listOfNotNull(endString, jamaatString, lockString).forEach { detail ->
-                        Text(detail, style = MaterialTheme.typography.bodyMedium, color = nameColor)
-                    }
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onSourceClick)
-                            .padding(vertical = 2.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = muted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            sourceLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = muted,
-                        )
-                        Icon(
-                            Icons.Outlined.ChevronRight,
-                            contentDescription = "Prayer calculation settings",
-                            tint = muted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = remaining,
-                        // §7 — large numeric countdown emphasis: Manrope ExtraBold.
-                        fontFamily = NiyyahDisplay,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 40.sp,
-                        lineHeight = 44.sp,
-                        letterSpacing = (-1).sp,
                         color = accent,
                     )
                     Text(
-                        countdownLabel,
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = " · $timeString",
+                        style = MaterialTheme.typography.bodySmall,
                         color = muted,
                     )
                 }
-                if (showVerifiedBadge) {
-                    VerifyPill(
-                        label = "Verified",
-                        filled = false,
-                        accent = accent,
-                        onClick = null,
+                Text(
+                    text = "$prayerName  $arabicName",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = nameColor,
+                )
+                Text(
+                    text = remaining,
+                    fontFamily = NiyyahDisplay,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    letterSpacing = (-0.25).sp,
+                    color = nameColor,
+                )
+                Text(countdownLabel, style = MaterialTheme.typography.bodySmall, color = muted)
+                listOfNotNull(endString, jamaatString, lockString).forEach { detail ->
+                    Text(detail, style = MaterialTheme.typography.labelMedium, color = accent)
+                }
+                TextButton(onClick = onDetails, contentPadding = PaddingValues(0.dp)) {
+                    Text("Prayer details")
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSourceClick)
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.LocationOn,
+                        contentDescription = null,
+                        tint = muted,
+                        modifier = Modifier.size(16.dp),
                     )
-                } else if (verifyPrayerName != null) {
-                    VerifyPill(
-                        label = "Verify $verifyPrayerName",
-                        filled = true,
-                        accent = accent,
-                        onClick = onVerify,
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        sourceLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                        maxLines = 1,
                     )
                 }
             }
-
-            Spacer(Modifier.height(18.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroProgressBar(
-                    progress = progress,
-                    accent = accent,
-                    track = heroBorder,
-                    marker = sunColor,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                Icon(
-                    Icons.Outlined.WbSunny,
-                    contentDescription = null,
-                    tint = sunColor,
-                    modifier = Modifier.size(20.dp),
-                )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.size(68.dp),
+                        color = accent,
+                        trackColor = heroBorder.copy(alpha = 0.7f),
+                        strokeWidth = 3.dp,
+                    )
+                    Icon(
+                        Icons.Outlined.NightsStay,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                when {
+                    showVerifiedBadge -> VerifyPill("Verified", false, accent, null)
+                    verifyPrayerName != null -> VerifyPill("Verify", true, accent, onVerify)
+                }
             }
         }
     }
@@ -593,56 +533,20 @@ private fun VerifyPill(label: String, filled: Boolean, accent: Color, onClick: (
         Icon(
             if (filled) Icons.Outlined.TaskAlt else Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = if (filled) Color.White else accent,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (filled) Color.White else accent,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
         )
-    }
-}
-
-@Composable
-private fun HeroProgressBar(
-    progress: Float,
-    accent: Color,
-    track: Color,
-    marker: Color,
-    modifier: Modifier = Modifier,
-) {
-    Canvas(modifier.height(8.dp).fillMaxWidth()) {
-        val y = size.height / 2f
-        val stroke = size.height
-        // Track
-        drawLine(
-            color = track,
-            start = Offset(stroke / 2f, y),
-            end = Offset(size.width - stroke / 2f, y),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        // Elapsed
-        val end = (stroke / 2f + (size.width - stroke) * progress.coerceIn(0f, 1f))
-        drawLine(
-            color = accent,
-            start = Offset(stroke / 2f, y),
-            end = Offset(end, y),
-            strokeWidth = stroke,
-            cap = StrokeCap.Round,
-        )
-        // Warm-gold transition marker at the current position
-        if (progress in 0.02f..0.98f) {
-            drawCircle(color = marker, radius = stroke * 0.9f, center = Offset(end, y))
-        }
     }
 }
 
 @Composable
 private fun PrayerTimeline(
-    isLight: Boolean,
     daily: DailyPrayers,
     masjid: LocalMasjidEntity?,
     records: Map<PrayerName, PrayerRecord>,
@@ -650,8 +554,8 @@ private fun PrayerTimeline(
     onPrayerClick: (PrayerName) -> Unit,
     onOpenTimetable: () -> Unit,
 ) {
-    val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
-    val attention = if (isLight) GoldAccent else StitchGold
+    val accent = MaterialTheme.colorScheme.primary
+    val attention = MaterialTheme.colorScheme.tertiary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     val date = LocalDate.parse(daily.date)
     Column(
@@ -992,8 +896,11 @@ private fun HomeQuickActions(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Explore, label = "Qibla", onClick = onQibla)
             QuickActionCard(Modifier.weight(1f), accent, painter = R.drawable.ic_tasbih, icon = null, label = "Azkar", onClick = onAzkar)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.BookmarkBorder, label = "Bookmarks", onClick = onBookmarks)
-            QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Mosque, label = "Masjid", onClick = onMasjid)
+            QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Mosque, label = "Local masjid", onClick = onMasjid)
         }
     }
 }
@@ -1013,7 +920,7 @@ private fun QuickActionCard(
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 18.dp),
+            .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1022,10 +929,10 @@ private fun QuickActionCard(
                 painter = painterResource(painter),
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(26.dp),
             )
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
         }
         Text(
             label,

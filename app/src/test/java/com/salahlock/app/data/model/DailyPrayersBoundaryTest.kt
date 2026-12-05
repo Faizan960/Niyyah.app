@@ -17,6 +17,8 @@ class DailyPrayersBoundaryTest {
         asr = day.atTime(15, 26),
         maghrib = day.atTime(18, 0),
         isha = day.atTime(19, 30),
+        zone = java.time.ZoneOffset.UTC,
+        nextFajrBoundary = day.plusDays(1).atTime(5, 1).toInstant(java.time.ZoneOffset.UTC),
     )
 
     @Test
@@ -48,5 +50,8 @@ class DailyPrayersBoundaryTest {
             tomorrowFajr,
             prayers.nextPrayerWithTomorrow(day.atTime(23, 59), tomorrowFajr)?.time,
         )
+        assertEquals(tomorrowFajr.atZone(prayers.zone).toInstant(), prayers.window(PrayerName.ISHA)?.end)
+        assertTrue(prayers.isWithinWindow(PrayerName.ISHA, day.atTime(23, 59)))
+        assertFalse(prayers.isWithinWindow(PrayerName.ISHA, tomorrowFajr))
     }
 }

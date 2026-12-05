@@ -118,7 +118,7 @@ fun BookmarksScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp),
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(999.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = EmeraldPrimary,
                         unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
@@ -200,10 +200,10 @@ private fun TypeChip(label: String, selected: Boolean, onClick: () -> Unit) {
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(999.dp),
         colors = FilterChipDefaults.filterChipColors(
-            selectedContainerColor = EmeraldPrimary,
-            selectedLabelColor = androidx.compose.ui.graphics.Color.White,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
         ),
     )
 }
@@ -252,16 +252,13 @@ fun BookmarkCard(
     onRemove: () -> Unit,
     removeContentDescription: String = "Remove bookmark",
 ) {
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val cardColor = if (isLight) MaterialTheme.colorScheme.surface else ElevatedSurface
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        border = if (isLight) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) else null,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {

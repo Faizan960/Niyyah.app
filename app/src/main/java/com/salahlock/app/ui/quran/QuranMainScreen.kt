@@ -92,13 +92,50 @@ fun QuranMainScreen(
             ) {
                 item(key = "header") {
                     QuranHeader()
-                    Spacer(Modifier.height(16.dp))
+                    Spacer(Modifier.height(20.dp))
                 }
+
+                if (isBrowsing && state.readingMode == ReadingMode.SURAH) {
+                    item(key = "continue_card") {
+                        ContinueReadingCard(
+                            target = state.continueReading,
+                            onClick = {
+                                val cr = state.continueReading
+                                if (cr != null) onOpenSurah(cr.surah.number, cr.lastAyah)
+                                else onOpenSurah(1, null)
+                            },
+                            modifier = Modifier.padding(horizontal = 20.dp),
+                        )
+                        Spacer(Modifier.height(20.dp))
+                    }
+                }
+
+                item(key = "saved_access") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        SecondaryAccessChip(
+                            label = "Bookmarks",
+                            icon = Icons.Outlined.Bookmark,
+                            onClick = onOpenBookmarks,
+                            modifier = Modifier.weight(1f),
+                        )
+                        SecondaryAccessChip(
+                            label = "Collections",
+                            icon = Icons.Outlined.CollectionsBookmark,
+                            onClick = onOpenCollections,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(20.dp))
+                }
+
                 item(key = "mode_switch") {
                     ReadingModeSwitch(
                         mode = state.readingMode,
                         onSelect = { viewModel.setReadingMode(it) },
-                        modifier = Modifier.padding(horizontal = 24.dp),
+                        modifier = Modifier.padding(horizontal = 20.dp),
                     )
                     Spacer(Modifier.height(20.dp))
                 }
@@ -116,13 +153,13 @@ fun QuranMainScreen(
                             value = state.searchQuery,
                             onValueChange = { viewModel.onSearchQueryChanged(it) },
                             placeholder = "Search Surah or Ayah",
-                            modifier = Modifier.padding(horizontal = 24.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp),
                             onClear = { viewModel.clearSearch(); focusManager.clearFocus() },
                             onTrailingClick = { filterMenuOpen = true },
                             trailingActive = state.revelationFilter != RevelationFilter.ALL,
                         )
                         // Revelation filter (real dataset field) — anchored under the filter icon.
-                        Box(Modifier.align(Alignment.TopEnd).padding(end = 24.dp)) {
+                        Box(Modifier.align(Alignment.TopEnd).padding(end = 20.dp)) {
                             DropdownMenu(
                                 expanded = filterMenuOpen,
                                 onDismissRequest = { filterMenuOpen = false },
@@ -147,51 +184,11 @@ fun QuranMainScreen(
                     Spacer(Modifier.height(16.dp))
                 }
 
-                item(key = "saved_access") {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        SecondaryAccessChip(
-                            label = "Bookmarks",
-                            icon = Icons.Outlined.Bookmark,
-                            onClick = onOpenBookmarks,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SecondaryAccessChip(
-                            label = "Collections",
-                            icon = Icons.Outlined.CollectionsBookmark,
-                            onClick = onOpenCollections,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    Spacer(Modifier.height(24.dp))
-                }
-
                 if (isBrowsing) {
-                    item(key = "continue_header") {
-                        LibrarySectionHeader(
-                            title = "Continue Reading",
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                    }
-                    item(key = "continue_card") {
-                        ContinueReadingCard(
-                            target = state.continueReading,
-                            onClick = {
-                                val cr = state.continueReading
-                                if (cr != null) onOpenSurah(cr.surah.number, cr.lastAyah)
-                                else onOpenSurah(1, null)
-                            },
-                            modifier = Modifier.padding(horizontal = 24.dp),
-                        )
-                        Spacer(Modifier.height(28.dp))
-                    }
                     item(key = "all_surahs_header") {
                         LibrarySectionHeader(
                             title = "All Surahs",
-                            modifier = Modifier.padding(horizontal = 24.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp),
                         )
                         Spacer(Modifier.height(12.dp))
                     }
@@ -239,18 +236,21 @@ fun QuranMainScreen(
 
 @Composable
 private fun QuranHeader() {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text(
             text = "Quran",
-            style = MaterialTheme.typography.displayMedium,
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Read, reflect & connect with\nthe words of Allah",
+            text = "Reconnect with the words of Allah",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            lineHeight = 22.sp,
+            lineHeight = 21.sp,
         )
     }
 }
@@ -266,10 +266,11 @@ private fun SecondaryAccessChip(
     Row(
         modifier = modifier
             .pressScale(interaction)
-            .clip(RoundedCornerShape(14.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+            .clip(RoundedCornerShape(999.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(999.dp))
             .clickable(interaction, indication = null, onClick = onClick)
-            .padding(vertical = 12.dp),
+            .padding(vertical = 14.dp),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -301,9 +302,9 @@ private fun ContinueReadingCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(gradient)
-            .border(1.dp, EmeraldPrimary.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(32.dp))
             .clickable(onClick = onClick)
             .padding(20.dp),
     ) {

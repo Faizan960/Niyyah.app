@@ -5,9 +5,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,32 +43,58 @@ fun HadithTopicsScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Topics", fontWeight = FontWeight.Bold) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
+        LazyColumn(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 100.dp),
+        ) {
+            item(key = "header") {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    ) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 100.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(state.categories, key = { it }) { topic ->
-                TopicGridCard(
+                }
+                Spacer(Modifier.height(20.dp))
+                Text(
+                    "Discover",
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    "Explore the teachings of the Sunnah",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(24.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                ) {
+                    Text(
+                        "ALL TOPICS",
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        letterSpacing = 0.8.sp,
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
+                Text("The Index", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.height(8.dp))
+            }
+            itemsIndexed(state.categories, key = { _, topic -> topic }) { index, topic ->
+                TopicIndexRow(
+                    index = index + 1,
                     topic = topic,
                     count = state.topicCounts[topic],
                     onClick = { onOpenTopic(topic) },
@@ -80,23 +105,26 @@ fun HadithTopicsScreen(
 }
 
 @Composable
-private fun TopicGridCard(topic: String, count: Int?, onClick: () -> Unit) {
+private fun TopicIndexRow(index: Int, topic: String, count: Int?, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(interaction)
-            .clip(RoundedCornerShape(18.dp))
-            .background(libraryCardColor())
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
             .clickable(interaction, indication = null, onClick = onClick)
-            .padding(18.dp),
+            .padding(vertical = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(topicEmojiPublic(topic), fontSize = 24.sp)
-        Spacer(Modifier.height(10.dp))
+        Text(
+            index.toString().padStart(2, '0'),
+            modifier = Modifier.width(32.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         Text(
             topic,
-            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.titleLarge,
             color = MaterialTheme.colorScheme.onSurface,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -104,22 +132,14 @@ private fun TopicGridCard(topic: String, count: Int?, onClick: () -> Unit) {
         )
         Text(
             if (count != null && count > 0) "$count Hadiths" else "Explore",
-            style = MaterialTheme.typography.labelSmall,
-            color = MutedSage,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            "  ↗",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.primary,
         )
     }
-}
-
-// Small local copy so this screen is independent of HadithMainScreen internals.
-private fun topicEmojiPublic(topic: String): String = when (topic.lowercase()) {
-    "faith" -> "⭐"
-    "patience" -> "⏳"
-    "gratitude" -> "💚"
-    "prayer", "salah" -> "🕌"
-    "charity" -> "🤲"
-    "knowledge" -> "📖"
-    "dua" -> "🙏"
-    "family" -> "👪"
-    "character" -> "✨"
-    else -> "☪️"
+    HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.65f))
 }

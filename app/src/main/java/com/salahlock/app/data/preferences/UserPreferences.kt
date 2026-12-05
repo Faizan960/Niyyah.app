@@ -198,6 +198,7 @@ class UserPreferences(private val context: Context) {
         .map { it[KEY_ALARM_SCHEDULE_GENERATION] ?: 0L }
     suspend fun setThemePreference(theme: ThemePreference) {
         context.dataStore.edit { it[KEY_THEME_PREFERENCE] = theme.name }
+        com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "theme_changed")
     }
 
     suspend fun setOnboardingDone(done: Boolean) {

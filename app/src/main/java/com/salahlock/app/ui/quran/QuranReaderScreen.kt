@@ -169,14 +169,11 @@ private fun AyahCard(
     isBookmarked: Boolean,
     onBookmarkToggle: () -> Unit,
 ) {
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val cardColor = if (isLight) MaterialTheme.colorScheme.surface else ElevatedSurface
-
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        border = if (isLight) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) else null,
+        shape = RoundedCornerShape(28.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
@@ -208,13 +205,13 @@ private fun AyahCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Surface(
-                    color = EmeraldPrimary.copy(alpha = 0.10f),
-                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    shape = RoundedCornerShape(999.dp),
                 ) {
                     Text(
                         text = "$surahNumber:${ayah.numberInSurah} · Juz ${ayah.juz}",
                         style = MaterialTheme.typography.labelMedium,
-                        color = EmeraldPrimary,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     )
@@ -247,12 +244,17 @@ private fun SurahSwitcherBar(
                 .height(1.dp)
                 .background(MaterialTheme.colorScheme.outline.copy(alpha = 0.6f)),
         )
-        Row(
+        Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(horizontal = 24.dp, vertical = 8.dp)
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            shape = RoundedCornerShape(999.dp),
+            color = MaterialTheme.colorScheme.surface,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -270,6 +272,7 @@ private fun SurahSwitcherBar(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
+        }
         }
     }
 }

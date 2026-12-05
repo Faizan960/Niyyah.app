@@ -21,6 +21,12 @@ enum class AppSortOrder(val displayName: String) {
     RECENTLY_INSTALLED("Recently Installed"),
 }
 
+enum class AppStatusFilter(val displayName: String) {
+    ALL("All"),
+    LOCKED("Locked"),
+    ALLOWED("Allowed"),
+}
+
 data class UiAppItem(
     val entity: AppBlacklistItem,
     val icon: Drawable?,
@@ -33,6 +39,7 @@ data class BlacklistUiState(
     val items: List<UiAppItem> = emptyList(),
     val isLoading: Boolean = true,
     val searchQuery: String = "",
+    val statusFilter: AppStatusFilter = AppStatusFilter.ALL,
     val selectedCategory: AppCategory? = null,
     val sortOrder: AppSortOrder = AppSortOrder.ALPHABETICAL,
     val activeProfile: BlockProfile = BlockProfile.CUSTOM,
@@ -57,12 +64,13 @@ data class BlacklistUiState(
 }
 
 /**
- * Filters by search/category, then sorts BLOCKED apps first, alphabetically (or by
+ * Filters by search/status/category, then sorts BLOCKED apps first, alphabetically (or by
  * install date) within each group. Pure function — call from the ViewModel only.
  */
-private fun computeFilteredItems(
+internal fun computeFilteredItems(
     items: List<UiAppItem>,
     query: String,
+    statusFilter: AppStatusFilter,
     category: AppCategory?,
     sortOrder: AppSortOrder,
 ): List<UiAppItem> {
@@ -72,6 +80,11 @@ private fun computeFilteredItems(
         list = list.filter {
             it.entity.appLabel.lowercase().contains(q) || it.entity.packageName.lowercase().contains(q)
         }
+    }
+    list = when (statusFilter) {
+        AppStatusFilter.ALL -> list
+        AppStatusFilter.LOCKED -> list.filter { it.entity.isBlocked }
+        AppStatusFilter.ALLOWED -> list.filterNot { it.entity.isBlocked }
     }
     if (category != null) {
         list = list.filter { it.category == category }
@@ -192,7 +205,7 @@ class BlacklistViewModel(application: Application) : AndroidViewModel(applicatio
 
     /** Recomputes [BlacklistUiState.filteredItems] from the current state. VM-only. */
     private fun recomputeFiltered() = _uiState.update { s ->
-        s.copy(filteredItems = computeFilteredItems(s.items, s.searchQuery, s.selectedCategory, s.sortOrder))
+        s.copy(filteredItems = computeFilteredItems(s.items, s.searchQuery, s.statusFilter, s.selectedCategory, s.sortOrder))
     }
 
     private fun observeProfile() {
@@ -205,6 +218,11 @@ class BlacklistViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setSearchQuery(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
+        recomputeFiltered()
+    }
+
+    fun setStatusFilter(filter: AppStatusFilter) {
+        _uiState.update { it.copy(statusFilter = filter) }
         recomputeFiltered()
     }
 

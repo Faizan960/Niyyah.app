@@ -200,16 +200,13 @@ private fun CollectionRow(
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val cardColor = if (isLight) MaterialTheme.colorScheme.surface else ElevatedSurface
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = cardColor),
-        border = if (isLight) BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f)) else null,
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Row(
@@ -219,7 +216,7 @@ private fun CollectionRow(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .background(EmeraldPrimary.copy(alpha = 0.1f), RoundedCornerShape(10.dp)),
+                    .background(MaterialTheme.colorScheme.primaryContainer, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(

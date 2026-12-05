@@ -6,8 +6,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -44,79 +45,98 @@ fun AzkarCategoriesScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Azkar", fontWeight = FontWeight.Bold)
-                        Text(
-                            "Remembrance of Allah",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                    titleContentColor = MaterialTheme.colorScheme.onBackground,
-                ),
-            )
-        },
-        containerColor = MaterialTheme.colorScheme.background,
-    ) { padding ->
+    Scaffold(containerColor = MaterialTheme.colorScheme.background) { padding ->
         LazyVerticalGrid(
             columns = GridCells.Fixed(2),
             modifier = Modifier.fillMaxSize().padding(padding),
-            contentPadding = PaddingValues(start = 24.dp, end = 24.dp, top = 8.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 24.dp, bottom = 100.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            items(state.azkarCategories, key = { it }) { category ->
-                AzkarCategoryTile(category = category, onClick = { onOpenCategory(category) })
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp)),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    }
+                    Spacer(Modifier.height(20.dp))
+                    Text(
+                        "Adhkar",
+                        style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 32.sp,
+                        lineHeight = 38.sp,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        "Find peace in remembrance",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+            }
+            itemsIndexed(state.azkarCategories, key = { _, category -> category }) { index, category ->
+                AzkarCategoryTile(
+                    category = category,
+                    featured = index < 2,
+                    onClick = { onOpenCategory(category) },
+                )
             }
         }
     }
 }
 
 @Composable
-private fun AzkarCategoryTile(category: String, onClick: () -> Unit) {
+private fun AzkarCategoryTile(category: String, featured: Boolean, onClick: () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .pressScale(interaction)
-            .clip(RoundedCornerShape(18.dp))
-            .background(libraryCardColor())
-            .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.25f), RoundedCornerShape(18.dp))
+            .defaultMinSize(minHeight = if (featured) 164.dp else 132.dp)
+            .clip(RoundedCornerShape(if (featured) 28.dp else 22.dp))
+            .background(if (featured) MaterialTheme.colorScheme.primaryContainer else libraryCardColor())
+            .border(
+                1.dp,
+                MaterialTheme.colorScheme.outline,
+                RoundedCornerShape(if (featured) 28.dp else 22.dp),
+            )
             .clickable(interaction, indication = null, onClick = onClick)
-            .padding(vertical = 22.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+            .padding(17.dp),
+        horizontalAlignment = Alignment.Start,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
         Box(
             modifier = Modifier
                 .size(52.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(EmeraldPrimary.copy(alpha = 0.10f)),
+                .clip(RoundedCornerShape(18.dp))
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.55f))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Text(azkarEmoji(category), fontSize = 26.sp)
         }
-        Spacer(Modifier.height(12.dp))
-        Text(
-            category,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.onSurface,
-            fontWeight = FontWeight.Bold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-        )
-        Text("Azkar", style = MaterialTheme.typography.labelSmall, color = MutedSage)
+        Column {
+            Text(
+                category,
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 2,
+            )
+            Text(
+                if (featured) "Begin remembrance  →" else "Open adhkar",
+                style = MaterialTheme.typography.labelSmall,
+                color = if (featured) MaterialTheme.colorScheme.primary else MutedSage,
+            )
+        }
     }
 }
 

@@ -305,6 +305,9 @@ class LockViewModel internal constructor(
                     date = date.toString(),
                     prayer = prayer,
                 )
+                if (result != PrayerCompletionResult.INELIGIBLE) {
+                    com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(app, "prayer_verified")
+                }
                 _state.update { current ->
                     if (current.prayer != prayer || current.prayerDate != date || current.submissionState == VerificationSubmissionState.CANCELLED) {
                         current

@@ -48,6 +48,9 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     val lockConfig = if (event.lock != null) app.userPreferences.salahLockConfig.first() else SalahLockConfig()
                     val masjid = if (event.lock != null) app.prayerTimesRepository.getLocalJamaatTimes().first() else null
                     if (registrationIdentity(calcIdentity, event, lockConfig, masjid) != identity) return@withLock
+                    if (event.type == PrayerEventType.ADHAN) {
+                        com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "prayer_transition")
+                    }
 
                     // Claim before posting a notification so process restarts cannot post it twice.
                     // Sessions have their own persistent idempotency key and can be restored later.
@@ -128,6 +131,8 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             (context.applicationContext as SalahLockApplication)
                 .prayerAlarmCoordinator.requestRefresh("device_booted")
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.schedulePeriodicIfWidgets(context)
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "device_booted")
         }
     }
 }
@@ -137,6 +142,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             (context.applicationContext as SalahLockApplication)
                 .prayerAlarmCoordinator.requestRefresh("application_updated")
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "application_updated")
         }
     }
 }

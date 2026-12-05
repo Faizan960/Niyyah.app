@@ -1,6 +1,7 @@
 package com.salahlock.app.ui.verification
 
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -15,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -30,6 +32,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -60,6 +63,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
@@ -244,7 +248,7 @@ fun SwipeVerificationScreen(
         )
         Spacer(Modifier.height(12.dp))
         Text(
-            text = if (state.isSubmitting) "Recording Salah…" else "Swipe right to continue",
+            text = if (state.isSubmitting) "Recording Salah…" else "Slide right to continue",
             style = MaterialTheme.typography.bodySmall,
             color = FocusedVerificationColors.SecondaryText,
         )
@@ -300,8 +304,13 @@ private fun SwipeTrack(
     onAccepted: () -> Unit,
 ) {
     val density = LocalDensity.current
-    val handleSize = 64.dp
-    val edgePadding = 4.dp
+    val view = LocalView.current
+    val handleWidth = 76.dp
+    val handleHeight = 52.dp
+    val edgePadding = 5.dp
+    val trackShape = CircleShape
+    val handleShape = RoundedCornerShape(26.dp)
+    val colors = MaterialTheme.colorScheme
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var accepting by remember { mutableStateOf(false) }
     var isDragging by remember { mutableStateOf(false) }
@@ -314,62 +323,68 @@ private fun SwipeTrack(
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
-            .height(72.dp),
+            .height(64.dp),
     ) {
-        val handlePx = with(density) { handleSize.toPx() }
+        val handlePx = with(density) { handleWidth.toPx() }
         val edgePx = with(density) { edgePadding.toPx() }
         val maxTravel = (constraints.maxWidth - handlePx - edgePx * 2f).coerceAtLeast(1f)
-        val threshold = maxTravel * 0.78f
+        val threshold = maxTravel * 0.82f
         val trackProgress = (dragOffset / maxTravel).coerceIn(0f, 1f)
         val thresholdReached = dragOffset >= threshold
-        val glowStrength by animateFloatAsState(
-            targetValue = when {
-                thresholdReached -> 1f
-                isDragging -> 0.72f
-                else -> 0.24f
+        val displayedProgress by animateFloatAsState(
+            targetValue = if (thresholdReached) 1f else trackProgress,
+            animationSpec = when {
+                reducedMotion || !thresholdReached -> snap()
+                else -> tween(
+                    durationMillis = MotionTokens.SliderThreshold,
+                    easing = MotionTokens.EmphasisEasing,
+                )
             },
-            animationSpec = if (reducedMotion) snap() else tween(200),
-            label = "verification_glow_strength",
+            label = "verification_track_progress",
         )
         val handleElevation by animateDpAsState(
             targetValue = when {
-                thresholdReached -> 18.dp
-                isDragging -> 12.dp
-                else -> 5.dp
+                thresholdReached -> 8.dp
+                isDragging -> 6.dp
+                else -> 2.dp
             },
-            animationSpec = if (reducedMotion) snap() else tween(140),
+            animationSpec = if (reducedMotion) snap() else tween(MotionTokens.SliderThreshold),
             label = "verification_handle_elevation",
-        )
-        val illuminatedTrack by animateColorAsState(
-            targetValue = if (thresholdReached) FocusedVerificationColors.Glow.copy(alpha = 0.42f)
-            else FocusedVerificationColors.Accent.copy(alpha = 0.16f + trackProgress * 0.18f),
-            animationSpec = if (reducedMotion) snap() else tween(200),
-            label = "verification_track_illumination",
         )
         val dragState = rememberDraggableState { delta ->
             dragOffset = (dragOffset + delta).coerceIn(0f, maxTravel)
+        }
+
+        fun acceptFromAlternative(): Boolean {
+            if (!enabled || accepting) return false
+            accepting = true
+            onAccepted()
+            return true
         }
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .testTag("swipe_verification_control")
-                .background(FocusedVerificationColors.Track, RoundedCornerShape(36.dp))
-                .border(1.dp, FocusedVerificationColors.InactiveProgress, RoundedCornerShape(36.dp))
+                .background(colors.surface, trackShape)
+                .border(1.dp, colors.secondary, trackShape)
+                .then(
+                    if (reducedMotion) {
+                        Modifier.clickable(enabled = enabled) { acceptFromAlternative() }
+                    } else {
+                        Modifier
+                    }
+                )
                 .semantics(mergeDescendants = true) {
-                    contentDescription = "Swipe right to complete verification step ${(completedSwipes + 1).coerceAtMost(3)} of 3"
+                    contentDescription = "Slide to verify Salah, step ${(completedSwipes + 1).coerceAtMost(3)} of 3"
                     stateDescription = when {
                         thresholdReached -> "Threshold reached. Release to accept."
-                        isDragging -> "Swipe in progress. $completedSwipes of 3 completed."
-                        else -> "$completedSwipes of 3 swipes completed"
+                        isDragging -> "Verification slide in progress. $completedSwipes of 3 completed."
+                        else -> "$completedSwipes of 3 verification slides completed"
                     }
                     customActions = listOf(
                         CustomAccessibilityAction("Complete current verification step") {
-                            if (enabled && !accepting) {
-                                accepting = true
-                                onAccepted()
-                                true
-                            } else false
+                            acceptFromAlternative()
                         }
                     )
                 },
@@ -377,23 +392,38 @@ private fun SwipeTrack(
             Box(
                 Modifier
                     .fillMaxHeight()
-                    .fillMaxWidth(trackProgress)
-                    .clip(RoundedCornerShape(36.dp))
-                    .background(illuminatedTrack),
+                    .fillMaxWidth(displayedProgress)
+                    .clip(trackShape)
+                    .background(colors.secondaryContainer),
             )
 
             if (enabled) {
                 Text(
-                    "SWIPE",
-                    modifier = Modifier.align(Alignment.Center),
-                    style = MaterialTheme.typography.labelMedium,
-                    letterSpacing = 1.8.sp,
-                    color = FocusedVerificationColors.SecondaryText,
+                    text = when {
+                        thresholdReached -> "Release to verify"
+                        trackProgress >= 0.65f -> "Keep sliding"
+                        trackProgress >= 0.42f -> "Verify"
+                        else -> "Slide to verify Salah"
+                    },
+                    modifier = Modifier
+                        .align(
+                            when {
+                                thresholdReached -> Alignment.CenterStart
+                                trackProgress >= 0.65f -> Alignment.CenterStart
+                                trackProgress >= 0.42f -> Alignment.CenterEnd
+                                else -> Alignment.Center
+                            }
+                        )
+                        .padding(horizontal = 24.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.5.sp,
+                    color = if (thresholdReached) colors.onSecondaryContainer else colors.onSurfaceVariant,
                 )
             } else if (isSubmitting) {
                 CircularProgressIndicator(
                     modifier = Modifier.align(Alignment.Center).size(24.dp),
-                    color = FocusedVerificationColors.Accent,
+                    color = colors.secondary,
                     strokeWidth = 2.dp,
                 )
             }
@@ -406,27 +436,26 @@ private fun SwipeTrack(
                     }
                     .shadow(
                         elevation = handleElevation,
-                        shape = CircleShape,
+                        shape = handleShape,
                         clip = false,
-                        ambientColor = FocusedVerificationColors.Glow.copy(alpha = glowStrength),
-                        spotColor = FocusedVerificationColors.Glow.copy(alpha = glowStrength),
+                        ambientColor = colors.secondary.copy(alpha = 0.18f),
+                        spotColor = colors.secondary.copy(alpha = 0.24f),
                     )
-                    .size(handleSize)
-                    .clip(CircleShape)
+                    .width(handleWidth)
+                    .height(handleHeight)
+                    .clip(handleShape)
                     .background(
-                        if (enabled) FocusedVerificationColors.Primary
-                        else FocusedVerificationColors.Primary.copy(alpha = 0.45f)
-                    )
-                    .border(
-                        1.dp,
-                        FocusedVerificationColors.Glow.copy(alpha = 0.35f + glowStrength * 0.45f),
-                        CircleShape,
+                        if (enabled) colors.secondary
+                        else colors.secondary.copy(alpha = 0.45f)
                     )
                     .draggable(
                         state = dragState,
                         orientation = Orientation.Horizontal,
                         enabled = enabled,
-                        onDragStarted = { isDragging = true },
+                        onDragStarted = {
+                            isDragging = true
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        },
                         onDragStopped = {
                             val accepted = !accepting && dragOffset >= threshold
                             if (accepted) {
@@ -437,7 +466,7 @@ private fun SwipeTrack(
                             animate(
                                 initialValue = dragOffset,
                                 targetValue = 0f,
-                                animationSpec = if (reducedMotion) snap() else tween(if (accepted) 180 else 220),
+                                animationSpec = if (reducedMotion) snap() else MotionTokens.sliderReturnSpring(),
                             ) { value, _ -> dragOffset = value }
                         },
                     ),
@@ -446,8 +475,8 @@ private fun SwipeTrack(
                 Icon(
                     Icons.AutoMirrored.Rounded.ArrowForward,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp),
+                    tint = colors.onSecondary,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }

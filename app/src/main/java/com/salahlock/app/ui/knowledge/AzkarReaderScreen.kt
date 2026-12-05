@@ -2,10 +2,12 @@ package com.salahlock.app.ui.knowledge
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
@@ -38,21 +40,21 @@ fun AzkarReaderScreen(
         viewModel.loadCategory(category)
     }
 
-    val isLightMode = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val isAmoled = MaterialTheme.colorScheme.background == Color.Black
-
-    val readingCardColor = when {
-        isLightMode -> com.salahlock.app.theme.ReadingLight
-        isAmoled -> com.salahlock.app.theme.ReadingAmoled
-        else -> com.salahlock.app.theme.ReadingDark
-    }
+    val completed = state.azkarList.count { it.completedCount >= it.targetCount }
+    val progress = if (state.azkarList.isEmpty()) 0f else completed.toFloat() / state.azkarList.size
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(text = "$category Azkar", fontWeight = FontWeight.Bold) },
+                title = { Text(text = category, fontWeight = FontWeight.SemiBold) },
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier
+                            .padding(start = 8.dp)
+                            .size(48.dp)
+                            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                    ) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Back")
                     }
                 },
@@ -70,16 +72,38 @@ fun AzkarReaderScreen(
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(24.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
             ) {
+                item(key = "progress") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(
+                                "Remembrance progress",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                "$completed of ${state.azkarList.size}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth().height(4.dp),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.outline,
+                        )
+                    }
+                }
                 items(state.azkarList) { azkar ->
                     AzkarCard(
                         azkar = azkar,
-                        cardColor = readingCardColor,
+                        cardColor = MaterialTheme.colorScheme.surface,
                         onIncrement = { viewModel.incrementProgress(azkar) },
                         onBookmarkToggle = { viewModel.toggleBookmark(azkar.id, !azkar.isBookmarked) }
                     )
@@ -100,6 +124,7 @@ private fun AzkarCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = cardColor),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp)
     ) {
         Column(modifier = Modifier.padding(24.dp)) {
@@ -144,15 +169,16 @@ private fun AzkarCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Progress Button
                 Surface(
-                    color = if (azkar.completedCount >= azkar.targetCount) EmeraldPrimary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.clickable(onClick = onIncrement)
+                    color = if (azkar.completedCount >= azkar.targetCount) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    shape = CircleShape,
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.size(88.dp).clickable(onClick = onIncrement)
                 ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Text(
                             text = "${azkar.completedCount} / ${azkar.targetCount}",
@@ -160,10 +186,9 @@ private fun AzkarCard(
                             color = if (azkar.completedCount >= azkar.targetCount) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.Bold
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Times",
-                            style = MaterialTheme.typography.labelMedium,
+                            text = "Tap to count",
+                            style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }

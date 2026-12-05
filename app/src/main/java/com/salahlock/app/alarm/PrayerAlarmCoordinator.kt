@@ -80,7 +80,9 @@ class PrayerAlarmCoordinator(
             val repairPending = repairRequested.getAndSet(false)
             val repair = repairPending || requiresRepair(reason)
             try {
-                refreshSchedule(reason, repair)
+                refreshSchedule(reason, repair).also {
+                    com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "prayer_schedule_refreshed")
+                }
             } catch (error: Exception) {
                 if (repair) repairRequested.set(true)
                 throw error

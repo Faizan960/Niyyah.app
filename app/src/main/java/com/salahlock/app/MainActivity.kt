@@ -1,5 +1,6 @@
 package com.salahlock.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -12,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
@@ -61,9 +63,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
+    private var widgetNavigationRequest by mutableStateOf<Pair<String, Long>?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        widgetNavigationRequest = intent.widgetNavigationRequest()
         enableEdgeToEdge()
 
         val application = application as SalahLockApplication
@@ -121,15 +125,21 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background,
                 ) {
-                    SalahLockApp()
+                    SalahLockApp(widgetNavigationRequest)
                 }
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        widgetNavigationRequest = intent.widgetNavigationRequest()
+    }
 }
 
 @Composable
-fun SalahLockApp() {
+fun SalahLockApp(widgetNavigationRequest: Pair<String, Long>? = null) {
     val context = LocalContext.current
     val app = context.applicationContext as SalahLockApplication
     val scope = rememberCoroutineScope()
@@ -157,7 +167,7 @@ fun SalahLockApp() {
                 // It triggers on a natural, non-worship transition (returning to the
                 // Home tab after the user has actively navigated the app) — see
                 // MainTabsContent.
-                MainAppContent()
+                MainAppContent(widgetNavigationRequest)
             }
         }
     }
@@ -175,7 +185,7 @@ fun SalahLockApp() {
  * Deep-screen transitions use fade-through at 250ms (MotionTokens.Normal).
  */
 @Composable
-fun MainAppContent() {
+fun MainAppContent(widgetNavigationRequest: Pair<String, Long>? = null) {
     val navController = rememberNavController()
 
     NavHost(
@@ -361,6 +371,12 @@ fun MainAppContent() {
         }
 
     }
+
+    LaunchedEffect(widgetNavigationRequest?.second) {
+        widgetNavigationRequest?.first?.let { route ->
+            navController.navigate(route) { launchSingleTop = true }
+        }
+    }
 }
 
 /**
@@ -460,6 +476,7 @@ private fun MainTabsContent(navController: androidx.navigation.NavController) {
                     onNavigateToBookmarks = { navController.navigate("bookmarks") },
                     onNavigateToLocalMasjid = { navController.navigate("local_masjid_setup") },
                     onNavigateToPrayerSettings = { navController.navigate("settings/prayer_source") },
+                    onNavigateToNotificationSettings = { navController.navigate("settings/app") },
                 )
                 // Lock Apps tab — reuses AppBlacklistScreen (no back arrow in tab mode)
                 1 -> AppBlacklistScreen(onNavigateBack = null)
@@ -494,11 +511,25 @@ private fun MainTabsContent(navController: androidx.navigation.NavController) {
         // Icon-only floating nav — synced with pager position
         Box(modifier = Modifier.align(Alignment.BottomCenter)) {
             FloatingBottomNavigationBar(
-                selectedIndex = pagerState.currentPage,
+                pagePosition = pagerState.currentPage + pagerState.currentPageOffsetFraction,
                 onTabSelected = { index ->
-                    scope.launch { pagerState.animateScrollToPage(index) }
+                    scope.launch {
+                        pagerState.animateScrollToPage(
+                            page = index,
+                            animationSpec = tween(
+                                durationMillis = MotionTokens.NavSelection,
+                                easing = MotionTokens.EmphasisEasing,
+                            ),
+                        )
+                    }
                 },
             )
         }
     }
+
 }
+
+private fun Intent.widgetNavigationRequest(): Pair<String, Long>? =
+    getStringExtra(com.salahlock.app.widget.NiyyahWidgetUpdater.EXTRA_WIDGET_ROUTE)
+        ?.takeIf(String::isNotBlank)
+        ?.let { it to android.os.SystemClock.elapsedRealtimeNanos() }

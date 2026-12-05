@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.HelpOutline
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -30,18 +31,12 @@ import com.salahlock.app.data.preferences.UserPreferences.ThemePreference
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.material.icons.outlined.Backup
 import androidx.compose.material.icons.outlined.Restore
 import androidx.compose.material.icons.outlined.Share
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.salahlock.app.theme.MotionTokens
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -59,11 +54,19 @@ fun ProfileScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
     val context = LocalContext.current
+    val enabledPrayerCount = state.prayerLockEnabled.count { it.value }
+    val grantedPermissionCount = listOf(
+        state.hasUsageStatsPermission,
+        state.hasOverlayPermission,
+        state.hasNotificationPermission,
+        state.hasBatteryOptimization,
+    ).count { it }
+    val themeLabel = state.themePreference.name.lowercase().replaceFirstChar { it.uppercase() }
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Profile", fontWeight = FontWeight.Bold) },
+                title = { Text("Settings", fontWeight = FontWeight.Bold) },
                 navigationIcon = {
                     IconButton(onClick = onNavigateBack) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -79,57 +82,82 @@ fun ProfileScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 16.dp)
                 .nestedScroll(scrollBehavior.nestedScrollConnection),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
             contentPadding = PaddingValues(bottom = 120.dp)
         ) {
             item { ProfileHeader(state, viewModel) }
-            // Monthly Spiritual Reflection — private frozen monthly reports.
             item {
-                SectionTitle("Your Journey")
+                SectionTitle("Protection")
                 CardGroup {
                     SettingsRowItem(
-                        icon = Icons.Outlined.AutoAwesome,
-                        title = "Monthly Reflections",
-                        subtitle = "Your private spiritual report, month by month",
-                        onClick = { onNavigate("monthly_reflections") },
+                        icon = Icons.Outlined.Apps,
+                        title = "Apps to lock",
+                        subtitle = "${state.blockedAppCount} ${if (state.blockedAppCount == 1) "app" else "apps"} selected",
+                        onClick = onNavigateToBlacklist,
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsRowItem(
+                        icon = Icons.Outlined.Verified,
+                        title = "Prayer verification",
+                        subtitle = "${state.verificationMethod.lowercase().replaceFirstChar { it.uppercase() }} · ${state.verificationConfirmCount} confirmations",
+                        onClick = { onNavigate("settings/verification") },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsRowItem(
+                        icon = Icons.Outlined.LockClock,
+                        title = "Lock per prayer",
+                        subtitle = "$enabledPrayerCount of ${state.prayerLockEnabled.size} prayers enabled · Schedule and duration",
+                        onClick = { onNavigate("settings/lock_per_prayer") },
+                    )
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsRowItem(
+                        icon = Icons.Outlined.AdminPanelSettings,
+                        title = "Permission status",
+                        subtitle = "$grantedPermissionCount of 4 required permissions granted",
+                        onClick = { onNavigate("settings/permissions") },
                     )
                 }
             }
-            // SL-009 — Settings converted from inline expanding sections to dedicated
-            // pages. Each row navigates to a page that reuses the SAME section
-            // composable + ProfileViewModel (no duplicated state or logic).
             item {
-                SectionTitle("Settings")
+                SectionTitle("Prayer preferences")
                 CardGroup {
-                    SettingsRowItem(icon = Icons.Outlined.Verified, title = "Verification Preferences", subtitle = "Swipe or text confirmation", onClick = { onNavigate("settings/verification") })
+                    SettingsRowItem(
+                        icon = Icons.Outlined.LocationOn,
+                        title = "Prayer location",
+                        subtitle = "GPS, city or coordinates",
+                        onClick = { onNavigate("settings/prayer_source") },
+                    )
                     HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    SettingsRowItem(icon = Icons.Outlined.Palette, title = "Appearance Settings", subtitle = "Theme", onClick = { onNavigate("settings/appearance") })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    SettingsRowItem(icon = Icons.Outlined.Backup, title = "Backup Settings", subtitle = "Create, restore, auto backup", onClick = { onNavigate("settings/backup") })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    SettingsRowItem(icon = Icons.Outlined.Tune, title = "App Settings", subtitle = "Calculation, boundaries and alerts", onClick = { onNavigate("settings/app") })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    // BM-HOME-PRAYER-UX — Prayer time source (GPS ⇄ Local Masjid).
-                    SettingsRowItem(icon = Icons.Outlined.LocationOn, title = "Prayer Location", subtitle = "GPS, city or coordinates", onClick = { onNavigate("settings/prayer_source") })
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-                    // SL-006 — Lock Per Prayer relocated from the App Blocker tab.
-                    SettingsRowItem(icon = Icons.Outlined.Lock, title = "Salah Lock", subtitle = "Schedule, duration and enabled prayers", onClick = { onNavigate("settings/lock_per_prayer") })
+                    SettingsRowItem(
+                        icon = Icons.Outlined.Tune,
+                        title = "Prayer and lock behavior",
+                        subtitle = "Calculation, prayer boundaries and adhan alerts",
+                        onClick = { onNavigate("settings/app") },
+                    )
                 }
             }
             item {
-                SupportSection(
-                    onFeedback = { sendFeedback(context) },
-                    onHelp = { onNavigate("help_center") },
-                )
-            }
-            // SL-008 — Permission Status lives at the BOTTOM of Settings, as a page.
-            item {
+                SectionTitle("Personalization")
                 CardGroup {
-                    SettingsRowItem(icon = Icons.Outlined.AdminPanelSettings, title = "Permission Status", subtitle = "Usage, overlay, notifications, battery", onClick = { onNavigate("settings/permissions") })
+                    SettingsRowItem(
+                        icon = Icons.Outlined.Palette,
+                        title = "Appearance",
+                        subtitle = "$themeLabel theme",
+                        onClick = { onNavigate("settings/appearance") },
+                    )
                 }
             }
+            item {
+                SectionTitle("Data and journey")
+                CardGroup {
+                    SettingsRowItem(icon = Icons.Outlined.Backup, title = "Backup and restore", subtitle = "Local backup, restore, and sharing", onClick = { onNavigate("settings/backup") })
+                    HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
+                    SettingsRowItem(icon = Icons.Outlined.AutoAwesome, title = "Monthly reflections", subtitle = "Your private spiritual reports", onClick = { onNavigate("monthly_reflections") })
+                }
+            }
+            item { SupportSection(onFeedback = { sendFeedback(context) }, onHelp = { onNavigate("help_center") }) }
         }
     }
 }
@@ -147,253 +175,116 @@ fun ProfileScreen(
  */
 @Composable
 fun ProfileHeader(state: ProfileUiState, viewModel: ProfileViewModel) {
-    // BM-AUTH-001: sign-in/out are driven end-to-end by the ViewModel via Clerk
-    // (AuthRepository) — Clerk is the single authentication authority.
-
-    // Count-up animations hoisted outside AnimatedContent — survive auth transitions
-    val streakAnim = remember { Animatable(0f) }
-    LaunchedEffect(state.currentStreak) {
-        streakAnim.animateTo(state.currentStreak.toFloat(), MotionTokens.slowTween())
-    }
-    val prayerAnim = remember { Animatable(0f) }
-    LaunchedEffect(state.totalPrayers) {
-        prayerAnim.animateTo(state.totalPrayers.toFloat(), MotionTokens.slowTween())
-    }
-
     val isLight = MaterialTheme.colorScheme.background.luminance() > 0.5f
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isLight) MaterialTheme.colorScheme.surface else ElevatedSurface
         ),
         elevation = CardDefaults.cardElevation(0.dp),
-        border = if (!isLight) BorderStroke(1.dp, GoldAccent.copy(alpha = 0.15f)) else null,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-
-            // ── Identity section ─────────────────────────────────────────────
-            AnimatedContent(
-                targetState = state.isSignedIn,
-                transitionSpec = {
-                    fadeIn(MotionTokens.normalTween()) togetherWith fadeOut(MotionTokens.normalTween())
-                },
-                label = "authIdentity",
-            ) { isSignedIn ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(24.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                val initials = state.userName
+                    .split(" ")
+                    .filter { it.isNotBlank() }
+                    .take(2)
+                    .map { it.first().uppercaseChar() }
+                    .joinToString("")
+                    .ifEmpty { "?" }
+                Box(
+                    modifier = Modifier.size(52.dp).clip(CircleShape).background(
+                        if (state.isSignedIn) EmeraldPrimary else MaterialTheme.colorScheme.surfaceVariant,
+                    ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (isSignedIn) {
-                        // Avatar — 72dp initials, no offset, no zIndex
-                        val initials = state.userName
-                            .split(" ")
-                            .filter { it.isNotBlank() }
-                            .take(2)
-                            .map { it.first().uppercaseChar() }
-                            .joinToString("")
-                            .ifEmpty { "?" }
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(EmeraldPrimary),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = initials,
-                                color = Color.White,
-                                fontSize = 26.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        Text(
-                            text = state.userName.ifBlank { "Musafir" },
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            text = state.userEmail,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Spacer(Modifier.height(20.dp))
-
-                        OutlinedButton(
-                            onClick = { viewModel.signOut() },
-                            modifier = Modifier.height(40.dp),
-                        ) {
-                            Text("Sign Out", style = MaterialTheme.typography.labelLarge)
-                        }
-
+                    if (state.isSignedIn) {
+                        Text(initials, color = Color.White, style = MaterialTheme.typography.titleLarge)
                     } else {
-                        // Signed-out state — avatar + CTA
-                        Box(
-                            modifier = Modifier
-                                .size(72.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceVariant),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Outlined.AccountCircle,
-                                contentDescription = null,
-                                modifier = Modifier.size(40.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-
-                        Text(
-                            text = "Sign in to sync your progress",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            text = "Backup your streak and prayer history.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-
-                        if (state.signInState == SignInState.NOT_CONFIGURED) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "Google Sign-In is not configured.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-
-                        if (state.signInError != null) {
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = state.signInError,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.error,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
-
-                        Spacer(Modifier.height(20.dp))
-
-                        OutlinedButton(
-                            onClick = { viewModel.startSignIn() },
-                            modifier = Modifier.height(40.dp),
-                            enabled = state.signInState != SignInState.LOADING,
-                        ) {
-                            if (state.signInState == SignInState.LOADING) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = EmeraldPrimary,
-                                )
-                                Spacer(Modifier.width(8.dp))
-                            }
-                            Text("Continue with Google", fontWeight = FontWeight.SemiBold)
-                        }
-
-                        Spacer(Modifier.height(4.dp))
-
-                        Text(
-                            text = "Cloud sync is in development.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        Icon(
+                            Icons.Outlined.AccountCircle,
+                            contentDescription = null,
+                            modifier = Modifier.size(30.dp),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
+                Spacer(Modifier.width(14.dp))
+                Column(
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = if (state.isSignedIn) state.userName.ifBlank { "Musafir" } else "Your Niyyah profile",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = if (state.isSignedIn) state.userEmail else "Sign in to sync your progress",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                TextButton(
+                    onClick = { if (state.isSignedIn) viewModel.signOut() else viewModel.startSignIn() },
+                    enabled = state.signInState != SignInState.LOADING,
+                ) {
+                    if (state.signInState == SignInState.LOADING) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        Text(if (state.isSignedIn) "Sign out" else "Sign in")
+                    }
+                }
             }
-
-            // ── Divider ──────────────────────────────────────────────────────
+            if (!state.isSignedIn && (state.signInState == SignInState.NOT_CONFIGURED || state.signInError != null)) {
+                Text(
+                    text = state.signInError ?: "Google Sign-In is not configured.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp),
+                )
+            }
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                 thickness = 0.5.dp,
             )
-
-            // ── Stats row ────────────────────────────────────────────────────
-            val streakCount = streakAnim.value.toInt()
-            val prayerCount = prayerAnim.value.toInt()
-            // Correct plural: "1 Day", "2 Days"
-            val streakLabel = if (streakCount == 1) "Day" else "Days"
-
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
+                modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             ) {
-                // Streak
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 20.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = if (streakCount > 0) "$streakCount $streakLabel" else "—",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = if (state.currentStreak > 0) "${state.currentStreak} days" else "—",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (streakCount > 0) GoldAccent else MaterialTheme.colorScheme.onSurface,
+                        color = if (state.currentStreak > 0) GoldAccent else MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "STREAK",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MutedSage,
-                        letterSpacing = 1.sp,
-                    )
+                    Text("Current streak", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-
-                // Vertical divider between stats
                 Box(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .width(0.5.dp)
-                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                    modifier = Modifier.fillMaxHeight().width(0.5.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 )
-
-                // Today's Salah
                 Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(vertical = 20.dp),
+                    modifier = Modifier.weight(1f).padding(vertical = 14.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        text = "$prayerCount / 5",
-                        style = MaterialTheme.typography.titleLarge,
+                        text = "${state.totalPrayers} / 5",
+                        style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
-                        color = if (prayerCount > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurface,
+                        color = if (state.totalPrayers > 0) EmeraldPrimary else MaterialTheme.colorScheme.onSurface,
                     )
-                    Text(
-                        text = "TODAY'S SALAH",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MutedSage,
-                        letterSpacing = 1.sp,
-                    )
+                    Text("Today’s Salah", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
@@ -498,8 +389,6 @@ fun BackupSection(state: ProfileUiState, viewModel: ProfileViewModel) {
         }
     }
     val busy = backupState.isBackingUp || backupState.isRestoring || backupState.isLoadingPreview
-
-    SectionTitle("Backup & Transfer")
 
     // Feedback banner (result or error)
     if (backupState.resultMessage != null || backupState.errorMessage != null) {
@@ -719,7 +608,6 @@ fun SalahLockSection(state: ProfileUiState, viewModel: ProfileViewModel, onNavig
 
 @Composable
 fun AppearanceSection(state: ProfileUiState, viewModel: ProfileViewModel) {
-    SectionTitle("Appearance")
     CardGroup {
         Column(modifier = Modifier.padding(20.dp)) {
             Text("Theme", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
@@ -743,6 +631,12 @@ fun AppearanceSection(state: ProfileUiState, viewModel: ProfileViewModel) {
                     isSelected = state.themePreference == ThemePreference.LIGHT,
                     onClick = { viewModel.setThemePreference(ThemePreference.LIGHT) }
                 )
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 ThemePreviewCard(
                     modifier = Modifier.weight(1f),
                     title = "Dark",
@@ -760,14 +654,6 @@ fun AppearanceSection(state: ProfileUiState, viewModel: ProfileViewModel) {
             }
         }
         
-        HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-        
-        SettingsRowItem(
-            icon = Icons.Outlined.InvertColors, 
-            title = "Dynamic Colors", 
-            subtitle = "Follow system wallpaper colors", 
-            onClick = { /* Disabled Placeholder */ }
-        )
     }
 }
 
@@ -794,7 +680,7 @@ fun ThemePreviewCard(
             .clickable { onClick() },
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = backgroundColor),
-        border = BorderStroke(2.dp, borderColor)
+        border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) borderColor else MaterialTheme.colorScheme.outline.copy(alpha = 0.55f))
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
@@ -843,7 +729,6 @@ fun SettingsSection(state: ProfileUiState, viewModel: ProfileViewModel) {
 
 @Composable
 fun VerificationSection(state: ProfileUiState, viewModel: ProfileViewModel) {
-    SectionTitle("Verification Preferences")
     Text(
         "Choose how you want to confirm your daily Salah.",
         style = MaterialTheme.typography.bodyMedium,
@@ -951,7 +836,7 @@ fun SupportSection(onFeedback: () -> Unit = {}, onHelp: () -> Unit = {}) {
     CardGroup {
         SettingsRowItem(icon = Icons.Outlined.Feedback, title = "Send Feedback", subtitle = "Email or share your thoughts", onClick = onFeedback)
         HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
-        SettingsRowItem(icon = Icons.Outlined.HelpOutline, title = "Help Center", subtitle = "FAQ and common questions", onClick = onHelp)
+        SettingsRowItem(icon = Icons.AutoMirrored.Outlined.HelpOutline, title = "Help Center", subtitle = "FAQ and common questions", onClick = onHelp)
         HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         // Shown only when Google UMP reports privacy options are required for this
         // user/region. Opens the UMP-managed consent form (no custom consent UI).
@@ -968,7 +853,13 @@ fun SupportSection(onFeedback: () -> Unit = {}, onHelp: () -> Unit = {}) {
             )
             HorizontalDivider(modifier = Modifier.padding(horizontal = 20.dp), color = MaterialTheme.colorScheme.surfaceVariant)
         }
-        SettingsRowItem(icon = Icons.Outlined.Info, title = "About Niyyah", subtitle = "Version ${com.salahlock.app.BuildConfig.VERSION_NAME}", onClick = {})
+        SettingsRowItem(
+            icon = Icons.Outlined.Info,
+            title = "About Niyyah",
+            subtitle = "Version ${com.salahlock.app.BuildConfig.VERSION_NAME}",
+            onClick = {},
+            enabled = false,
+        )
     }
 }
 
@@ -1026,8 +917,9 @@ fun SettingsSubPage(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
-                .padding(horizontal = 24.dp)
+                .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState())
+                .padding(top = 8.dp)
                 .padding(bottom = 48.dp),
         ) {
             content(state, viewModel)
@@ -1143,7 +1035,6 @@ private fun permissionIntent(context: android.content.Context, kind: String): an
 
 @Composable
 fun PermissionStatusSection(state: ProfileUiState, onOpen: (String) -> Unit) {
-    SectionTitle("Permission Status")
     CardGroup {
         PermissionStatusRow("Usage Access", state.hasUsageStatsPermission) { onOpen("usage") }
         PermissionStatusRow("Display Over Apps", state.hasOverlayPermission) { onOpen("overlay") }
@@ -1183,7 +1074,7 @@ fun SectionTitle(title: String) {
         style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         letterSpacing = 1.5.sp,
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = Modifier.padding(start = 4.dp, bottom = 10.dp),
     )
 }
 
@@ -1195,7 +1086,7 @@ fun CardGroup(content: @Composable ColumnScope.() -> Unit) {
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.7f)),
     ) {
         Column { content() }
     }
@@ -1208,18 +1099,27 @@ fun SettingsRowItem(
     subtitle: String? = null,
     onClick: () -> Unit,
     trailing: (@Composable () -> Unit)? = null,
+    enabled: Boolean = true,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(20.dp),
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(modifier = Modifier.width(16.dp))
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+            modifier = Modifier.size(40.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(imageVector = icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(21.dp))
+            }
+        }
+        Spacer(modifier = Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
             if (subtitle != null) {
                 Text(text = subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -1227,6 +1127,8 @@ fun SettingsRowItem(
         if (trailing != null) {
             Spacer(Modifier.width(8.dp))
             trailing()
+        } else if (enabled) {
+            Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
