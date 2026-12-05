@@ -34,6 +34,21 @@ class DailyPrayersBoundaryTest {
     }
 
     @Test
+    fun prayerEndTimes_useSunriseAndTheFollowingPrayer() {
+        assertEquals(day.atTime(6, 15), prayers.endTimeFor(PrayerName.FAJR))
+        assertEquals(day.atTime(15, 26), prayers.endTimeFor(PrayerName.DHUHR))
+        assertEquals(day.atTime(18, 0), prayers.endTimeFor(PrayerName.ASR))
+        assertEquals(day.atTime(19, 30), prayers.endTimeFor(PrayerName.MAGHRIB))
+        assertNull(prayers.endTimeFor(PrayerName.ISHA))
+    }
+
+    @Test
+    fun fajrWindow_endsAtSunriseRatherThanDhuhr() {
+        assertTrue(prayers.isWithinWindow(PrayerName.FAJR, day.atTime(6, 14, 59)))
+        assertFalse(prayers.isWithinWindow(PrayerName.FAJR, day.atTime(6, 15)))
+    }
+
+    @Test
     fun afterIsha_usesTomorrowFajrAcrossMidnight() {
         val tomorrowFajr = day.plusDays(1).atTime(5, 1)
         assertNull(prayers.nextPrayer(day.atTime(23, 59)))
@@ -41,5 +56,8 @@ class DailyPrayersBoundaryTest {
             tomorrowFajr,
             prayers.nextPrayerWithTomorrow(day.atTime(23, 59), tomorrowFajr)?.time,
         )
+        assertEquals(tomorrowFajr, prayers.endTimeFor(PrayerName.ISHA, tomorrowFajr))
+        assertTrue(prayers.isWithinWindow(PrayerName.ISHA, day.atTime(23, 59), tomorrowFajr))
+        assertFalse(prayers.isWithinWindow(PrayerName.ISHA, tomorrowFajr, tomorrowFajr))
     }
 }

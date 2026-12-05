@@ -161,6 +161,79 @@
             </intent-filter>
         </receiver>
 
+        <!-- ── NIYYAH HOME-SCREEN WIDGETS ── -->
+        <receiver
+            android:name=".widget.SalahTrackerWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_salah_tracker_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_salah_tracker_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.SalahStripWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_salah_strip_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_salah_strip_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.NextPrayerWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_prayer_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_prayer_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.NextPrayerCompactWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_next_prayer_compact_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_next_prayer_compact_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.AyahWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_ayah_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ayah_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.HadithWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_hadith_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_hadith_info" />
+        </receiver>
+
         <!-- ── MISSED PRAYER REMINDER RECEIVER ── -->
         <!-- Fires at prayer_time + lockDurationMin; shows notification only if prayer unverified -->
         <receiver

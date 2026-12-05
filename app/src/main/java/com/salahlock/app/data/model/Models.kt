@@ -64,16 +64,25 @@ data class DailyPrayers(
     fun currentPrayer(now: LocalDateTime): PrayerTime? =
         toList().lastOrNull { !it.time.isAfter(now) }
 
-    /**
-     * Returns true if [now] is within the prayer window for [prayer].
-     * Window ends when the next prayer begins.
-     */
-    fun isWithinWindow(prayer: PrayerName, now: LocalDateTime): Boolean {
-        val prayers = toList()
-        val idx = prayers.indexOfFirst { it.name == prayer }
-        if (idx < 0) return false
-        val start = prayers[idx].time
-        val end = if (idx + 1 < prayers.size) prayers[idx + 1].time else isha.plusHours(2)
+    /** Canonical prayer-window ending boundary. Fajr ends at sunrise. */
+    fun endTimeFor(prayer: PrayerName, tomorrowFajr: LocalDateTime? = null): LocalDateTime? =
+        when (prayer) {
+            PrayerName.FAJR -> sunrise
+            PrayerName.DHUHR -> asr
+            PrayerName.ASR -> maghrib
+            PrayerName.MAGHRIB -> isha
+            PrayerName.ISHA -> tomorrowFajr
+            PrayerName.SUNRISE -> null
+        }
+
+    /** Returns true from the prayer start until its canonical ending boundary. */
+    fun isWithinWindow(
+        prayer: PrayerName,
+        now: LocalDateTime,
+        tomorrowFajr: LocalDateTime? = null,
+    ): Boolean {
+        val start = toList().firstOrNull { it.name == prayer }?.time ?: return false
+        val end = endTimeFor(prayer, tomorrowFajr) ?: return false
         return !now.isBefore(start) && now.isBefore(end)
     }
 }

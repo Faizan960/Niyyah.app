@@ -37,16 +37,15 @@ import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-// ── Stitch V2 "Niyyah Dark" tokens (design/stitch-v2/dark/monthly-reflection) ─
-// This screen is always dark by design — a private, focused report.
-private val Bg = Color(0xFF0B0F10)
-private val Surface1 = Color(0xFF151B1C)
-private val Surface2 = Color(0xFF232E31)
+// Private report palette follows the app's botanical dark system.
+private val Bg = Color(0xFF080D0C)
+private val Surface1 = Color(0xFF192320)
+private val Surface2 = Color(0xFF202B25)
 private val Gold = Color(0xFFEEC064)
-private val Emerald = Color(0xFF18A67A)
-private val TextPrimary = Color(0xFFF5F5F5)
-private val TextSecondary = Color(0xFFA7A7A7)
-private val Divider = Color(0xFF2A3335)
+private val Emerald = Color(0xFFC3E8AC)
+private val TextPrimary = Color(0xFFF4F6F3)
+private val TextSecondary = Color(0xFF9AA8A1)
+private val Divider = Color(0xFF34433D)
 private val Danger = Color(0xFFFFB4AB)
 
 private val monthFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)

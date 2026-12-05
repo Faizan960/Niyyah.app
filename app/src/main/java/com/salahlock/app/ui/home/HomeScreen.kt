@@ -96,10 +96,13 @@ fun HomeScreen(
 
     val now = LocalDateTime.now()
     val daily = state.todayPrayers
+    val tomorrowFajr = state.nextPrayer
+        ?.takeIf { it.name == PrayerName.FAJR && daily != null && it.time.toLocalDate().isAfter(now.toLocalDate()) }
+        ?.time
     // The prayer currently "in play" (adhan called, before the next one starts).
     val currentPrayer = daily?.currentPrayer(now)
     val inWindow = currentPrayer != null &&
-        daily?.isWithinWindow(currentPrayer.name, now) == true
+        daily?.isWithinWindow(currentPrayer.name, now, tomorrowFajr) == true
     val currentVerified = currentPrayer?.let {
         state.todayRecords[it.name]?.verified
     } == true
@@ -115,17 +118,24 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background),
     ) {
-        HomeHeader(isLight = isLight, onAvatarClick = onNavigateToProfile)
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .windowInsetsPadding(WindowInsets.statusBars)
                 .padding(horizontal = 20.dp)
-                .padding(top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+                .padding(top = 24.dp, bottom = 120.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            GreetingBlock(userName = state.userName)
+            HomeHeader(
+                onAvatarClick = onNavigateToProfile,
+                onNotificationsClick = {
+                    context.startActivity(
+                        android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                            .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    )
+                },
+            )
 
             // Home, prayer windows, notifications, and alarms all use the same
             // user-selected schedule, so a saved masjid update is visible immediately.
@@ -146,8 +156,8 @@ fun HomeScreen(
                 } else {
                     HeroTimingKind.CALCULATED_START
                 }
+                val endTime = daily?.endTimeFor(heroFocus.name, tomorrowFajr)
                 NextPrayerHero(
-                    isLight = isLight,
                     label = when {
                         verifiablePrayer != null -> "CURRENT PRAYER"
                         isLocalMasjidSchedule -> "NEXT JAMAAT"
@@ -155,6 +165,7 @@ fun HomeScreen(
                     },
                     prayerName = heroFocus.name.displayName,
                     timeString = heroFocus.time.toClock(),
+                    endTimeString = endTime?.toClock(),
                     remaining = formatTimeRemaining(state.currentTimeMs, countdownTarget),
                     sourceLabel = heroTimingLabel(
                         kind = timingKind,
@@ -171,8 +182,10 @@ fun HomeScreen(
 
             daily?.let {
                 PrayerTimeline(
-                    isLight = isLight,
                     items = it.toList(),
+                    endTimes = it.toList().associate { prayer ->
+                        prayer.name to it.endTimeFor(prayer.name, tomorrowFajr)
+                    },
                     records = state.todayRecords,
                     now = now,
                     currentName = if (inWindow) currentPrayer?.name else null,
@@ -271,6 +284,7 @@ fun HomeScreen(
         PrayerStatusSheet(
             prayer = name,
             daily = daily,
+            tomorrowFajr = tomorrowFajr,
             record = state.todayRecords[name],
             now = now,
             onVerify = {
@@ -301,36 +315,15 @@ private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 private fun LocalDateTime.toClock(): String =
     format(TIME_FMT).uppercase(java.util.Locale.getDefault())
 
-// ── Header: NIYYAH wordmark centered · Clerk avatar right ─────────────────────
-@Composable
-private fun HomeHeader(isLight: Boolean, onAvatarClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 20.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        // 48dp spacer balances the avatar so the wordmark stays optically centered.
-        Spacer(Modifier.size(48.dp))
-        Text(
-            text = "NIYYAH",
-            modifier = Modifier.weight(1f),
-            // §5 — brand wordmark: Manrope, but keeps its uppercase, emerald + wide tracking.
-            fontFamily = NiyyahDisplay,
-            fontWeight = FontWeight.SemiBold,
-            fontSize = 22.sp,
-            letterSpacing = 4.sp,
-            color = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright,
-            textAlign = TextAlign.Center,
-        )
-        com.salahlock.app.ui.navigation.ProfileAvatar(onClick = onAvatarClick)
-    }
-}
+private val SHORT_TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm")
+private fun LocalDateTime.toShortClock(): String = format(SHORT_TIME_FMT)
 
-// ── Greeting + Hijri/Gregorian date ──────────────────────────────────────────
+// ── Personalized editorial header ─────────────────────────────────────────────
 @Composable
-private fun GreetingBlock(userName: String) {
+private fun HomeHeader(
+    onAvatarClick: () -> Unit,
+    onNotificationsClick: () -> Unit,
+) {
     val hijriDate = remember {
         runCatching {
             val cal = android.icu.util.IslamicCalendar()
@@ -345,37 +338,59 @@ private fun GreetingBlock(userName: String) {
         }.getOrDefault("")
     }
     val gregorian = remember {
-        LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d"))
+        LocalDateTime.now().format(DateTimeFormatter.ofPattern("EEE, d MMM"))
     }
-    val firstName = userName.split(" ").firstOrNull().orEmpty()
 
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = if (firstName.isBlank()) "Assalamu Alaikum." else "Assalamu Alaikum, $firstName.",
-            // §4 — the greeting is the primary display moment: confident Manrope Bold.
-            fontFamily = NiyyahDisplay,
-            fontWeight = FontWeight.Bold,
-            fontSize = 34.sp,
-            lineHeight = 40.sp,
-            letterSpacing = (-0.5).sp,
-            color = MaterialTheme.colorScheme.onBackground,
-        )
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = listOf(hijriDate, gregorian).filter { it.isNotBlank() }.joinToString("   •   "),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(
+                text = "Assalamu Alaikum",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Text(
+                text = "Welcome back",
+                style = MaterialTheme.typography.headlineLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+            Text(
+                text = listOf(gregorian, hijriDate).filter(String::isNotBlank).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Surface(
+                onClick = onNotificationsClick,
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.9f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        Icons.Outlined.NotificationsNone,
+                        contentDescription = "Notification settings",
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+            com.salahlock.app.ui.navigation.ProfileAvatar(onClick = onAvatarClick)
+        }
     }
 }
 
 // ── Next-prayer hero ─────────────────────────────────────────────────────────
 @Composable
 private fun NextPrayerHero(
-    isLight: Boolean,
     label: String,
     prayerName: String,
     timeString: String,
+    endTimeString: String?,
     remaining: String,
     sourceLabel: String,
     progress: Float,
@@ -384,161 +399,106 @@ private fun NextPrayerHero(
     onVerify: () -> Unit,
     onSourceClick: () -> Unit,
 ) {
-    val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
-    val heroBg = if (isLight) Color(0xFFFBF8F1) else Color(0xFF0F1714)
-    val heroBorder = if (isLight) LightDivider else Color(0xFF25332E)
-    val nameColor = if (isLight) Navy else DarkTextPrimary
+    val accent = MaterialTheme.colorScheme.primary
+    val heroBg = MaterialTheme.colorScheme.primaryContainer
+    val heroBorder = MaterialTheme.colorScheme.outline
+    val nameColor = MaterialTheme.colorScheme.onPrimaryContainer
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val sunColor = if (isLight) GoldAccent else StitchGold
 
     Box(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(32.dp))
             .background(heroBg)
-            .border(1.dp, heroBorder, RoundedCornerShape(28.dp)),
+            .border(1.dp, heroBorder, RoundedCornerShape(32.dp)),
     ) {
-        Column(Modifier.padding(22.dp)) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.12f))
-                        .border(1.dp, accent.copy(alpha = 0.35f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Outlined.Mosque,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
+        Row(
+            modifier = Modifier.padding(25.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         label,
                         style = MaterialTheme.typography.labelMedium,
-                        letterSpacing = 1.5.sp,
-                        color = accent,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = prayerName,
-                        // §7 — prayer name is the card headline: Manrope Bold.
-                        fontFamily = NiyyahDisplay,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 34.sp,
-                        lineHeight = 38.sp,
-                        letterSpacing = (-0.5).sp,
-                        color = nameColor,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(
-                            Icons.Outlined.Schedule,
-                            contentDescription = null,
-                            tint = accent,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            timeString,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            color = accent,
-                        )
-                    }
-                    // Tappable prayer-time source control (GPS ⇄ Local Masjid).
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable(onClick = onSourceClick)
-                            .padding(vertical = 2.dp, horizontal = 2.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            Icons.Outlined.LocationOn,
-                            contentDescription = null,
-                            tint = muted,
-                            modifier = Modifier.size(15.dp),
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            sourceLabel,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = muted,
-                        )
-                        Icon(
-                            Icons.Outlined.ArrowDropDown,
-                            contentDescription = "Change prayer-time source",
-                            tint = muted,
-                            modifier = Modifier.size(18.dp),
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column {
-                    Text(
-                        text = remaining,
-                        // §7 — large numeric countdown emphasis: Manrope ExtraBold.
-                        fontFamily = NiyyahDisplay,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 40.sp,
-                        lineHeight = 44.sp,
-                        letterSpacing = (-1).sp,
                         color = accent,
                     )
                     Text(
-                        "remaining",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = " · $timeString",
+                        style = MaterialTheme.typography.bodySmall,
                         color = muted,
                     )
                 }
-                if (showVerifiedBadge) {
-                    VerifyPill(
-                        label = "Verified",
-                        filled = false,
-                        accent = accent,
-                        onClick = null,
+                Text(
+                    text = prayerName,
+                    style = MaterialTheme.typography.titleLarge,
+                    color = nameColor,
+                )
+                Text(
+                    text = remaining,
+                    fontFamily = NiyyahDisplay,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 32.sp,
+                    lineHeight = 38.sp,
+                    letterSpacing = (-0.25).sp,
+                    color = nameColor,
+                )
+                if (endTimeString != null) {
+                    Text(
+                        text = "Ends $endTimeString",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = accent,
                     )
-                } else if (verifyPrayerName != null) {
-                    VerifyPill(
-                        label = "Verify $verifyPrayerName",
-                        filled = true,
-                        accent = accent,
-                        onClick = onVerify,
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onSourceClick)
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Outlined.LocationOn,
+                        contentDescription = null,
+                        tint = muted,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        sourceLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = muted,
+                        maxLines = 1,
                     )
                 }
             }
-
-            Spacer(Modifier.height(18.dp))
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                HeroProgressBar(
-                    progress = progress,
-                    accent = accent,
-                    track = heroBorder,
-                    marker = sunColor,
-                    modifier = Modifier.weight(1f),
-                )
-                Spacer(Modifier.width(12.dp))
-                Icon(
-                    Icons.Outlined.WbSunny,
-                    contentDescription = null,
-                    tint = sunColor,
-                    modifier = Modifier.size(20.dp),
-                )
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(Modifier.size(88.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        modifier = Modifier.size(68.dp),
+                        color = accent,
+                        trackColor = heroBorder.copy(alpha = 0.7f),
+                        strokeWidth = 3.dp,
+                    )
+                    Icon(
+                        Icons.Outlined.NightsStay,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(28.dp),
+                    )
+                }
+                when {
+                    showVerifiedBadge -> VerifyPill("Verified", false, accent, null)
+                    verifyPrayerName != null -> VerifyPill("Verify", true, accent, onVerify)
+                }
             }
         }
     }
@@ -561,14 +521,14 @@ private fun VerifyPill(label: String, filled: Boolean, accent: Color, onClick: (
         Icon(
             if (filled) Icons.Outlined.TaskAlt else Icons.Filled.CheckCircle,
             contentDescription = null,
-            tint = if (filled) Color.White else accent,
+            tint = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(8.dp))
         Text(
             label,
             style = MaterialTheme.typography.labelLarge,
-            color = if (filled) Color.White else accent,
+            color = if (filled) MaterialTheme.colorScheme.onPrimary else accent,
         )
     }
 }
@@ -623,72 +583,86 @@ private fun HeroProgressBar(
  */
 @Composable
 private fun PrayerTimeline(
-    isLight: Boolean,
     items: List<PrayerTime>,
+    endTimes: Map<PrayerName, LocalDateTime?>,
     records: Map<PrayerName, PrayerRecord>,
     now: LocalDateTime,
     currentName: PrayerName?,
     onPrayerClick: (PrayerName) -> Unit,
 ) {
-    val accent = if (isLight) EmeraldPrimary else StitchDarkPrimaryBright
-    val track = MaterialTheme.colorScheme.outline
-    val attention = if (isLight) GoldAccent else StitchGold
+    val accent = MaterialTheme.colorScheme.primary
+    val attention = MaterialTheme.colorScheme.tertiary
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
 
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            "TODAY'S PRAYER STARTS",
-            style = MaterialTheme.typography.labelMedium,
-            letterSpacing = 1.5.sp,
-            color = muted,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        Row(Modifier.fillMaxWidth()) {
-            items.forEach { p ->
-                val completed = records[p.name]?.verified == true
-                val isCurrent = p.name == currentName
-                val pastUnverified = p.time.isBefore(now) && !completed && !isCurrent
-                val labelColor = when {
-                    completed || isCurrent -> accent
-                    pastUnverified -> attention
-                    else -> muted
-                }
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .clickable { onPrayerClick(p.name) }
-                        .padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = p.name.displayName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = labelColor,
-                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Medium,
-                        textAlign = TextAlign.Center,
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(24.dp))
+            .padding(horizontal = 9.dp, vertical = 13.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        items.forEach { prayer ->
+            val completed = records[prayer.name]?.verified == true
+            val isCurrent = prayer.name == currentName
+            val pastUnverified = prayer.time.isBefore(now) && !completed && !isCurrent
+            val itemColor = when {
+                completed || isCurrent -> accent
+                pastUnverified -> attention
+                else -> muted
+            }
+            val endTime = endTimes[prayer.name]
+            val timeLabel = if (isCurrent && endTime != null) {
+                "${prayer.time.toShortClock()}–${endTime.toShortClock()}"
+            } else {
+                prayer.time.toShortClock()
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer
+                        else Color.Transparent
                     )
-                    Spacer(Modifier.height(10.dp))
-                    TimelineNode(
-                        completed = completed,
-                        isCurrent = isCurrent,
-                        pastUnverified = pastUnverified,
-                        accent = accent,
-                        attention = attention,
-                        track = track,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        text = p.time.toClock(),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (isCurrent) accent else muted,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+                    .clickable { onPrayerClick(prayer.name) }
+                    .padding(vertical = 5.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Icon(
+                    imageVector = if (completed) Icons.Filled.CheckCircle else prayerIcon(prayer.name),
+                    contentDescription = null,
+                    tint = itemColor,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = prayer.name.displayName,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = itemColor,
+                    maxLines = 1,
+                )
+                Text(
+                    text = timeLabel,
+                    fontSize = if (isCurrent) 9.sp else 11.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else muted,
+                    maxLines = 1,
+                )
             }
         }
     }
+}
+
+private fun prayerIcon(prayer: PrayerName): ImageVector = when (prayer) {
+    PrayerName.FAJR -> Icons.Outlined.WbTwilight
+    PrayerName.SUNRISE -> Icons.Outlined.WbSunny
+    PrayerName.DHUHR -> Icons.Outlined.LightMode
+    PrayerName.ASR -> Icons.Outlined.WbSunny
+    PrayerName.MAGHRIB -> Icons.Outlined.NightsStay
+    PrayerName.ISHA -> Icons.Outlined.DarkMode
 }
 
 /**
@@ -768,12 +742,14 @@ private fun TimelineNode(
 private fun PrayerStatusSheet(
     prayer: PrayerName,
     daily: DailyPrayers?,
+    tomorrowFajr: LocalDateTime?,
     record: PrayerRecord?,
     now: LocalDateTime,
     onVerify: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val time = daily?.toList()?.firstOrNull { it.name == prayer }?.time
+    val endTime = daily?.endTimeFor(prayer, tomorrowFajr)
     val completed = record?.verified == true
     // Verifiable once the prayer's time has arrived — never a future prayer.
     val hasArrived = time != null && !time.isAfter(now)
@@ -801,7 +777,11 @@ private fun PrayerStatusSheet(
             if (time != null) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = time.toClock(),
+                    text = if (endTime != null) {
+                        "Starts ${time.toClock()} · Ends ${endTime.toClock()}"
+                    } else {
+                        "Starts ${time.toClock()}"
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -962,8 +942,11 @@ private fun HomeQuickActions(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Explore, label = "Qibla", onClick = onQibla)
             QuickActionCard(Modifier.weight(1f), accent, painter = R.drawable.ic_tasbih, icon = null, label = "Azkar", onClick = onAzkar)
+        }
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.BookmarkBorder, label = "Bookmarks", onClick = onBookmarks)
-            QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Mosque, label = "Masjid", onClick = onMasjid)
+            QuickActionCard(Modifier.weight(1f), accent, painter = null, icon = Icons.Outlined.Mosque, label = "Local masjid", onClick = onMasjid)
         }
     }
 }
@@ -983,7 +966,7 @@ private fun QuickActionCard(
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
-            .padding(vertical = 18.dp),
+            .padding(vertical = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -992,10 +975,10 @@ private fun QuickActionCard(
                 painter = painterResource(painter),
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(26.dp),
             )
         } else if (icon != null) {
-            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(24.dp))
+            Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(26.dp))
         }
         Text(
             label,

@@ -149,6 +149,7 @@ class UserPreferences(private val context: Context) {
 
     suspend fun setThemePreference(theme: ThemePreference) {
         context.dataStore.edit { it[KEY_THEME_PREFERENCE] = theme.name }
+        com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "theme_changed")
     }
 
     suspend fun setOnboardingDone(done: Boolean) {

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_root" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_surface_dark" android:orientation="vertical" android:padding="12dp">
+    <TextView android:id="@+id/widget_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="@font/poppins_medium" android:text="AYAH OF THE DAY" android:textColor="#C3E8AC" android:textSize="11sp" />
+    <TextView android:id="@+id/widget_ayah_arabic" android:layout_width="match_parent" android:layout_height="0dp" android:layout_marginTop="4dp" android:layout_weight="1" android:fontFamily="@font/amiri_regular" android:gravity="end|center_vertical" android:includeFontPadding="true" android:lineSpacingExtra="4dp" android:maxLines="2" android:textColor="#F4F6F3" android:textDirection="rtl" android:textSize="22sp" />
+    <TextView android:id="@+id/widget_reading_fallback" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fontFamily="@font/poppins_medium" android:gravity="center_vertical" android:text="Open complete Ayah in Niyyah" android:textColor="#F4F6F3" android:textSize="16sp" android:visibility="gone" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal">
+        <TextView android:id="@+id/widget_reference" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:fontFamily="@font/poppins_medium" android:maxLines="1" android:textColor="#9AA8A1" android:textSize="11sp" />
+        <TextView android:id="@+id/widget_action" android:layout_width="wrap_content" android:layout_height="wrap_content" android:fontFamily="@font/poppins_medium" android:text="Open  →" android:textColor="#C3E8AC" android:textSize="11sp" />
+    </LinearLayout>
+</LinearLayout>

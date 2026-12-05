@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:background="@drawable/widget_preview_dark_surface" android:gravity="center" android:orientation="horizontal" android:padding="8dp">
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="☀\nFajr\n✓" android:textColor="#F4F6F3" android:textSize="11sp" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="☀\nDhuhr\n✓" android:textColor="#F4F6F3" android:textSize="11sp" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="☀\nAsr\n•" android:textColor="#C3E8AC" android:textSize="11sp" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="◒\nMaghrib" android:textColor="#9AA8A1" android:textSize="10sp" />
+    <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center" android:text="☾\nIsha" android:textColor="#9AA8A1" android:textSize="11sp" />
+</LinearLayout>

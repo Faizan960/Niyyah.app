@@ -78,13 +78,7 @@ fun HadithReaderScreen(
         }
     }
 
-    val isLightMode = MaterialTheme.colorScheme.background.luminance() > 0.5f
-    val isAmoled = MaterialTheme.colorScheme.background == Color.Black
-    val readingCardColor = when {
-        isLightMode -> com.salahlock.app.theme.ReadingLight
-        isAmoled -> com.salahlock.app.theme.ReadingAmoled
-        else -> com.salahlock.app.theme.ReadingDark
-    }
+    val readingCardColor = MaterialTheme.colorScheme.surface
 
     Scaffold(
         topBar = {
@@ -191,8 +185,8 @@ fun HadithReaderScreen(
 
                     // Gold citation chip — the authentic reference is the visual anchor
                     Surface(
-                        color = GoldAccent.copy(alpha = 0.12f),
-                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
                             .align(Alignment.CenterHorizontally)
                             .padding(bottom = 10.dp),
@@ -201,7 +195,7 @@ fun HadithReaderScreen(
                             text = counterText,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
-                            color = GoldAccent,
+                            color = MaterialTheme.colorScheme.primary,
                             letterSpacing = 0.3.sp,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                         )
@@ -223,7 +217,7 @@ fun HadithReaderScreen(
                                 .padding(bottom = 16.dp)
                                 .height(4.dp)
                                 .clip(RoundedCornerShape(2.dp)),
-                            color = MaterialTheme.colorScheme.tertiary,
+                            color = MaterialTheme.colorScheme.primary,
                             trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         )
                     }
@@ -260,6 +254,7 @@ fun HadithReaderScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     shape = RoundedCornerShape(32.dp),
                                     colors = CardDefaults.cardColors(containerColor = readingCardColor),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                                 ) {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                                         CircularProgressIndicator(color = EmeraldPrimary)
@@ -379,6 +374,7 @@ private fun FlashcardFront(
         modifier = modifier.fillMaxSize(),
         shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(containerColor = cardColor),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(32.dp)) {
@@ -519,6 +515,7 @@ private fun FlashcardBack(
         modifier = modifier.fillMaxSize(),
         shape = RoundedCornerShape(32.dp),
         colors = CardDefaults.cardColors(containerColor = cardColor),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Column(

@@ -153,14 +153,16 @@ fun LibrarySectionHeader(
             color = MaterialTheme.colorScheme.onBackground,
             fontWeight = FontWeight.SemiBold,
         )
-        if (trailingText != null && onTrailingClick != null) {
+        if (trailingText != null) {
             Text(
                 text = trailingText,
                 style = MaterialTheme.typography.labelLarge,
-                color = EmeraldPrimary,
-                modifier = Modifier
-                    .clickable(onClick = onTrailingClick)
-                    .padding(4.dp),
+                color = if (onTrailingClick != null) EmeraldPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = if (onTrailingClick != null) {
+                    Modifier.clickable(onClick = onTrailingClick).padding(4.dp)
+                } else {
+                    Modifier.padding(4.dp)
+                },
             )
         }
     }

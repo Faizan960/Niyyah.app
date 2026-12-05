@@ -138,7 +138,7 @@ fun PrayerSourceOptions(
             Icon(
                 Icons.Outlined.EditLocationAlt,
                 contentDescription = null,
-                tint = EmeraldPrimary,
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
             Spacer(Modifier.width(10.dp))
@@ -146,7 +146,7 @@ fun PrayerSourceOptions(
                 text = if (masjidConfigured) "Change / edit masjid" else "Configure local masjid",
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = EmeraldPrimary,
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }
@@ -160,16 +160,16 @@ private fun SourceRow(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val border = if (selected) EmeraldPrimary else MaterialTheme.colorScheme.outline
+    val border = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(
-                if (selected) EmeraldPrimary.copy(alpha = 0.08f)
+                if (selected) MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surface
             )
-            .border(1.dp, border, RoundedCornerShape(16.dp))
+            .border(1.dp, border, RoundedCornerShape(24.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -178,10 +178,10 @@ private fun SourceRow(
             Modifier
                 .size(40.dp)
                 .clip(CircleShape)
-                .background(EmeraldPrimary.copy(alpha = 0.12f)),
+                .background(MaterialTheme.colorScheme.primaryContainer),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon, contentDescription = null, tint = EmeraldPrimary, modifier = Modifier.size(20.dp))
+            Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
@@ -201,7 +201,7 @@ private fun SourceRow(
         RadioButton(
             selected = selected,
             onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = EmeraldPrimary),
+            colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.primary),
         )
     }
 }

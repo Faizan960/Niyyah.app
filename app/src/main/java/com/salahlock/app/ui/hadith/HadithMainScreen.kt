@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
@@ -30,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.salahlock.app.R
 import com.salahlock.app.data.db.entity.collectionDisplayName
 import com.salahlock.app.data.db.entity.formattedReference
 import com.salahlock.app.data.db.entity.globalNumber
@@ -81,8 +84,8 @@ fun HadithMainScreen(
                 PremiumSearchBar(
                     value = state.searchQuery,
                     onValueChange = { viewModel.onSearchQueryChanged(it) },
-                    placeholder = "Search hadiths, topics, books…",
-                    modifier = Modifier.padding(horizontal = 24.dp),
+                    placeholder = "Search Hadith",
+                    modifier = Modifier.padding(horizontal = 20.dp),
                     onClear = { viewModel.clearSearch(); focusManager.clearFocus() },
                 )
                 Spacer(Modifier.height(16.dp))
@@ -96,16 +99,6 @@ fun HadithMainScreen(
                     onClick = { onOpenSingleHadith(it.hadith.id) },
                 )
             } else {
-                item(key = "discovery") {
-                    DiscoveryRow(
-                        onBukhari = { onOpenCollectionBooks("bukhari") },
-                        onMuslim = { onOpenCollectionBooks("muslim") },
-                        onTopics = onOpenTopics,
-                        onBookmarks = onOpenBookmarks,
-                    )
-                    Spacer(Modifier.height(24.dp))
-                }
-
                 if (state.syncError != null) {
                     item(key = "sync_error") {
                         SyncErrorBanner(message = state.syncError!!, onRetry = { viewModel.retrySyncData() })
@@ -119,7 +112,33 @@ fun HadithMainScreen(
                         onRead = { id -> onOpenSingleHadith(id) },
                         modifier = Modifier.padding(horizontal = 24.dp),
                     )
-                    Spacer(Modifier.height(28.dp))
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                item(key = "library_header") {
+                    LibrarySectionHeader(
+                        title = "The Library",
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                        trailingText = "Authentic collections",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+
+                item(key = "collections") {
+                    CollectionRow(
+                        onBukhari = { onOpenCollectionBooks("bukhari") },
+                        onMuslim = { onOpenCollectionBooks("muslim") },
+                    )
+                    Spacer(Modifier.height(20.dp))
+                }
+
+                item(key = "explore") {
+                    ExploreWithIntentionCard(
+                        onTopics = onOpenTopics,
+                        onBookmarks = onOpenBookmarks,
+                        modifier = Modifier.padding(horizontal = 20.dp),
+                    )
+                    Spacer(Modifier.height(24.dp))
                 }
 
                 item(key = "topics_header") {
@@ -152,18 +171,128 @@ fun HadithMainScreen(
 
 @Composable
 private fun HadithHeader() {
-    Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
         Text(
             text = "Hadith",
-            style = MaterialTheme.typography.displayMedium,
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            fontSize = 32.sp,
+            lineHeight = 38.sp,
             color = MaterialTheme.colorScheme.onBackground,
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Learn from the sayings &\nteachings of the Prophet ﷺ",
+            text = "A journey through the Sunnah",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             lineHeight = 22.sp,
+        )
+    }
+}
+
+@Composable
+private fun CollectionRow(
+    onBukhari: () -> Unit,
+    onMuslim: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        CollectionCard(
+            title = "Sahih al-Bukhari",
+            subtitle = "7,563 Hadiths",
+            imageRes = R.drawable.hadith_bukhari_collection,
+            onClick = onBukhari,
+            modifier = Modifier.weight(1f),
+        )
+        CollectionCard(
+            title = "Sahih Muslim",
+            subtitle = "3,033 Hadiths",
+            imageRes = R.drawable.hadith_muslim_collection,
+            onClick = onMuslim,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun CollectionCard(
+    title: String,
+    subtitle: String,
+    imageRes: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .pressScale(interaction)
+            .clickable(interaction, indication = null, onClick = onClick),
+    ) {
+        androidx.compose.foundation.Image(
+            painter = painterResource(imageRes),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(0.84f)
+                .clip(RoundedCornerShape(22.dp))
+                .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(22.dp)),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            title,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun ExploreWithIntentionCard(
+    onTopics: () -> Unit,
+    onBookmarks: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(28.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(28.dp))
+            .padding(22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "EXPLORE WITH INTENTION",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+                letterSpacing = 0.8.sp,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "What are you seeking today?",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onTopics, contentPadding = PaddingValues(0.dp)) { Text("Explore topics") }
+                TextButton(onClick = onBookmarks, contentPadding = PaddingValues(0.dp)) { Text("Saved") }
+            }
+        }
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.hadith_compass),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.size(80.dp).clip(RoundedCornerShape(22.dp)),
         )
     }
 }
@@ -234,10 +363,10 @@ private fun DailyHadithCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(libraryCardColor())
-            .border(1.dp, GoldAccent.copy(alpha = 0.25f), RoundedCornerShape(24.dp))
-            .padding(24.dp),
+            .clip(RoundedCornerShape(32.dp))
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(32.dp))
+            .padding(22.dp),
     ) {
         when {
             hadith != null -> Column {
@@ -245,9 +374,9 @@ private fun DailyHadithCard(
                     Icon(Icons.Outlined.LightMode, null, tint = GoldAccent, modifier = Modifier.size(20.dp))
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        "Daily Hadith",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        "DAILY REFLECTION",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Spacer(Modifier.weight(1f))
@@ -266,7 +395,7 @@ private fun DailyHadithCard(
                         )
                     }
                 }
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(10.dp))
                 Text(
                     hadith.formattedReference,
                     style = MaterialTheme.typography.labelLarge,
@@ -276,10 +405,11 @@ private fun DailyHadithCard(
                 Spacer(Modifier.height(10.dp))
                 Text(
                     "“${hadith.translationText.trim()}”",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontSize = 17.sp,
                     color = MaterialTheme.colorScheme.onSurface,
-                    lineHeight = 28.sp,
-                    maxLines = 5,
+                    lineHeight = 24.sp,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(10.dp))
@@ -288,14 +418,14 @@ private fun DailyHadithCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = WarmStone,
                 )
-                Spacer(Modifier.height(16.dp))
+                Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                     OutlinedButton(
                         onClick = { onRead(hadith.id) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldPrimary.copy(alpha = 0.5f)),
                     ) {
-                        Text("Read Hadith →", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
+                        Text("Read  →", color = EmeraldPrimary, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

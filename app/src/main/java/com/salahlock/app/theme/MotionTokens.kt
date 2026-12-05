@@ -31,6 +31,9 @@ object MotionTokens {
     const val Normal = 250    // default: navigation, crossfades, fades
     const val Slow = 300      // progress fills, theme transition, card flip
     const val Max = 400       // hard ceiling — never exceed
+    const val NavSelection = 220
+    const val SliderThreshold = 140
+    const val SliderSuccess = 240
 
     // ── Easing ────────────────────────────────────────────────────────────────
     /** Standard entering/moving easing — content settling into place. */
@@ -53,6 +56,12 @@ object MotionTokens {
     fun <T> mediumSpring(): SpringSpec<T> = spring(
         dampingRatio = Spring.DampingRatioNoBouncy,
         stiffness = Spring.StiffnessMedium,
+    )
+
+    /** Figma verification slider return: quick, calm and without overshoot. */
+    fun <T> sliderReturnSpring(): SpringSpec<T> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow,
     )
 
     // ── Common tween specs ────────────────────────────────────────────────────

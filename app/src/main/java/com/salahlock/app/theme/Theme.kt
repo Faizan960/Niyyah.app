@@ -11,83 +11,82 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 
-// Stitch V2 "Premium Spiritual Editorial": navy primary, emerald secondary,
-// gold tertiary, warm paper surfaces, #E7E2DA hairlines.
+// Figma 2026 botanical porcelain theme.
 private val LightThemeColors = lightColorScheme(
-    primary = Navy,
-    onPrimary = LightSurface,
-    primaryContainer = DeepNavy,
-    onPrimaryContainer = LightSurface,
+    primary = BotanicalLightPrimary,
+    onPrimary = Color.White,
+    primaryContainer = BotanicalLightPrimaryContainer,
+    onPrimaryContainer = BotanicalLightText,
 
-    secondary = EmeraldPrimary,
-    onSecondary = LightSurface,
-    secondaryContainer = EmeraldPrimary.copy(alpha = 0.12f),
-    onSecondaryContainer = EmeraldPrimary,
+    secondary = BotanicalLightPrimary,
+    onSecondary = Color.White,
+    secondaryContainer = BotanicalLightPrimaryContainer,
+    onSecondaryContainer = BotanicalLightText,
 
     tertiary = GoldAccent,
     onTertiary = LightSurface,
     tertiaryContainer = GoldLight,
     onTertiaryContainer = GoldDim,
 
-    background = LightBackground,
-    onBackground = LightTextPrimary,
-    surface = LightSurface,
-    onSurface = LightTextPrimary,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = StitchLightTextSecondary,
+    background = BotanicalLightBackground,
+    onBackground = BotanicalLightText,
+    surface = BotanicalLightSurface,
+    onSurface = BotanicalLightText,
+    surfaceVariant = BotanicalLightSurfaceSoft,
+    onSurfaceVariant = BotanicalLightMuted,
 
     error = RustDanger,
     onError = LightSurface,
     errorContainer = RustLight,
     onErrorContainer = RustDanger,
 
-    outline = LightDivider,
-    outlineVariant = LightDivider
+    outline = BotanicalLightOutline,
+    outlineVariant = BotanicalLightOutline,
 )
 
-// Stitch V2 "Niyyah Dark": emerald primary on charcoal-teal luminance layers.
+// Figma 2026 botanical forest theme.
 private val DarkThemeColors = darkColorScheme(
-    primary = EmeraldSecondary,          // #18A67A
-    onPrimary = DarkTextPrimary,
-    primaryContainer = EmeraldSecondary,
-    onPrimaryContainer = StitchDarkOnPrimary,
+    primary = BotanicalDarkPrimary,
+    onPrimary = BotanicalDarkOnPrimary,
+    primaryContainer = BotanicalDarkHero,
+    onPrimaryContainer = BotanicalDarkText,
 
-    secondary = StitchNavyChip,          // navy structural grounding
-    onSecondary = DarkTextPrimary,
-    secondaryContainer = DeepNavy,
-    onSecondaryContainer = StitchDarkPrimaryBright,
+    secondary = BotanicalDarkPrimary,
+    onSecondary = BotanicalDarkOnPrimary,
+    secondaryContainer = BotanicalDarkHero,
+    onSecondaryContainer = BotanicalDarkText,
 
     tertiary = StitchGold,
     onTertiary = DarkBackground,
     tertiaryContainer = GoldDim,
     onTertiaryContainer = GoldLight,
 
-    background = DarkBackground,
-    onBackground = DarkTextPrimary,
-    surface = DarkSurface,
-    onSurface = DarkTextPrimary,
-    surfaceVariant = ElevatedSurface,    // level 2 #232E31
-    onSurfaceVariant = DarkTextSecondary,
+    background = BotanicalDarkBackground,
+    onBackground = BotanicalDarkText,
+    surface = BotanicalDarkSurface,
+    onSurface = BotanicalDarkText,
+    surfaceVariant = BotanicalDarkSurfaceSoft,
+    onSurfaceVariant = BotanicalDarkMuted,
 
     error = RustLight,
     onError = DarkBackground,
     errorContainer = RustDanger,
     onErrorContainer = RustLight,
 
-    outline = DarkDivider,
-    outlineVariant = DarkDivider
+    outline = BotanicalDarkOutline,
+    outlineVariant = BotanicalDarkOutline,
 )
 
 private val AmoledThemeColors = darkColorScheme(
-    primary = EmeraldSecondary,
-    onPrimary = DarkTextPrimary,
-    primaryContainer = EmeraldSecondary,
-    onPrimaryContainer = StitchDarkOnPrimary,
+    primary = BotanicalDarkPrimary,
+    onPrimary = BotanicalDarkOnPrimary,
+    primaryContainer = AmoledEmeraldContainer,
+    onPrimaryContainer = BotanicalDarkText,
 
-    secondary = StitchNavyChip,
-    onSecondary = DarkTextPrimary,
-    secondaryContainer = DeepNavy,
-    onSecondaryContainer = StitchDarkPrimaryBright,
+    secondary = BotanicalDarkPrimary,
+    onSecondary = BotanicalDarkOnPrimary,
+    secondaryContainer = AmoledEmeraldContainer,
+    onSecondaryContainer = BotanicalDarkText,
 
     tertiary = StitchGold,
     onTertiary = AmoledBackground,
@@ -95,19 +94,19 @@ private val AmoledThemeColors = darkColorScheme(
     onTertiaryContainer = GoldLight,
     
     background = AmoledBackground,
-    onBackground = DarkTextPrimary,
+    onBackground = BotanicalDarkText,
     surface = AmoledSurface,
-    onSurface = DarkTextPrimary,
+    onSurface = BotanicalDarkText,
     surfaceVariant = AmoledSurfaceVariant,
-    onSurfaceVariant = DarkTextSecondary,
+    onSurfaceVariant = BotanicalDarkMuted,
     
     error = RustLight,
     onError = AmoledBackground,
     errorContainer = RustDanger,
     onErrorContainer = RustLight,
     
-    outline = DarkDivider,
-    outlineVariant = DarkDivider
+    outline = BotanicalDarkOutline,
+    outlineVariant = BotanicalDarkOutline,
 )
 
 enum class ThemeMode {

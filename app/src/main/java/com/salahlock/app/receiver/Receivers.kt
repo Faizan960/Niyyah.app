@@ -87,6 +87,7 @@ class PrayerAlarmReceiver : BroadcastReceiver() {
                     return@launch
                 }
                 Log.d(TAG, "[ALARM] Receiver accepted ${prayer.name} trigger=$triggerAtMs generation=$scheduleGeneration")
+                com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "prayer_transition")
 
                 val announcementsEnabled = app.userPreferences.notificationsEnabled.first() &&
                     app.userPreferences.adhanEnabled.first()
@@ -202,6 +203,8 @@ class BootReceiver : BroadcastReceiver() {
             Log.d(TAG, "Boot completed — rescheduling prayer alarms.")
             (context.applicationContext as SalahLockApplication)
                 .prayerAlarmCoordinator.requestRefresh("device_booted")
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.schedulePeriodicIfWidgets(context)
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "device_booted")
         }
     }
 }
@@ -213,6 +216,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
             Log.d(TAG, "Package replaced — rescheduling prayer alarms.")
             (context.applicationContext as SalahLockApplication)
                 .prayerAlarmCoordinator.requestRefresh("application_updated")
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "application_updated")
         }
     }
 }
@@ -226,6 +230,7 @@ class TimeChangeReceiver : BroadcastReceiver() {
         ) {
             (context.applicationContext as SalahLockApplication)
                 .prayerAlarmCoordinator.requestRefresh("${intent.action}")
+            com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "${intent.action}")
         }
     }
 }

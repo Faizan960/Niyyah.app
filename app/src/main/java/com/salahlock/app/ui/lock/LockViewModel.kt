@@ -217,6 +217,9 @@ class LockViewModel(application: Application) : AndroidViewModel(application) {
                     date = LocalDate.now().toString(),
                     prayer = prayer,
                 )
+                if (result != PrayerCompletionResult.INELIGIBLE) {
+                    com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(app, "prayer_verified")
+                }
                 _state.update { current ->
                     if (current.prayer != prayer || current.submissionState == VerificationSubmissionState.CANCELLED) {
                         current

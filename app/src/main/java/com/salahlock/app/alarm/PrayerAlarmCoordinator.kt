@@ -137,6 +137,7 @@ class PrayerAlarmCoordinator(
             TAG,
             "[ALARM] Refreshed count=${schedule.size} generation=$generation reason=$reason",
         )
+        com.salahlock.app.widget.NiyyahWidgetRefreshWorker.enqueue(context, "prayer_schedule_refreshed")
         schedule.size
     }
 }
