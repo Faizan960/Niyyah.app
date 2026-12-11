@@ -73,7 +73,9 @@ class NiyyahWidgetModelsTest {
         assertEquals(WidgetLayoutVariant.FULL_WIDTH, widgetLayoutFor(WidgetKind.NEXT_PRAYER, WidgetBounds(420, 120)))
         assertEquals(WidgetLayoutVariant.EXPANDED, widgetLayoutFor(WidgetKind.NEXT_PRAYER, WidgetBounds(420, 240)))
 
-        assertEquals(WidgetLayoutVariant.COMPACT, widgetLayoutFor(WidgetKind.AYAH, WidgetBounds(280, 128)))
+        assertEquals(WidgetLayoutVariant.COMPACT, widgetLayoutFor(WidgetKind.AYAH, WidgetBounds(140, 120)))
+        assertEquals(WidgetLayoutVariant.MEDIUM, widgetLayoutFor(WidgetKind.AYAH, WidgetBounds(220, 120)))
+        assertEquals(WidgetLayoutVariant.STANDARD, widgetLayoutFor(WidgetKind.AYAH, WidgetBounds(280, 128)))
         assertEquals(WidgetLayoutVariant.STANDARD, widgetLayoutFor(WidgetKind.AYAH, WidgetBounds(280, 190)))
         assertEquals(WidgetLayoutVariant.FULL_WIDTH, widgetLayoutFor(WidgetKind.HADITH, WidgetBounds(420, 190)))
         assertEquals(WidgetLayoutVariant.LARGE, widgetLayoutFor(WidgetKind.HADITH, WidgetBounds(420, 320)))
@@ -84,6 +86,22 @@ class NiyyahWidgetModelsTest {
         val (display, excerpted) = safeHadithExcerpt("Actions are judged by intentions and every person receives what they intended", 35)
         assertEquals(true, excerpted)
         assertEquals("Actions are judged by intentions… [Excerpt]", display)
+    }
+
+    @Test
+    fun `long Ayah translation remains original text and truncates at a word boundary`() {
+        val translation = "Say, Invoke those you have claimed besides Him, for they do not possess the ability to remove adversity."
+        val (display, excerpted) = safeAyahTranslation(translation, 58)
+
+        assertEquals(true, excerpted)
+        assertEquals("Say, Invoke those you have claimed besides Him, for they…", display)
+    }
+
+    @Test
+    fun `short Ayah translation is never replaced`() {
+        val translation = "Indeed, Allah is with the patient."
+
+        assertEquals(translation to false, safeAyahTranslation(translation, 120))
     }
 
     private fun variantAt(hour: Int, minute: Int): TimeOfDayVariant =

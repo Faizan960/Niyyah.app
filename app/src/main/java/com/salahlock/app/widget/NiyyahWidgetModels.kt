@@ -55,7 +55,14 @@ internal fun widgetLayoutFor(kind: WidgetKind, bounds: WidgetBounds): WidgetLayo
         bounds.widthClass >= WidgetWidthClass.EXTRA_WIDE -> WidgetLayoutVariant.FULL_WIDTH
         else -> WidgetLayoutVariant.STANDARD
     }
-    WidgetKind.AYAH, WidgetKind.HADITH -> when {
+    WidgetKind.AYAH -> when {
+        bounds.widthClass == WidgetWidthClass.COMPACT && bounds.heightClass <= WidgetHeightClass.COMPACT -> WidgetLayoutVariant.COMPACT
+        bounds.heightClass == WidgetHeightClass.LARGE -> WidgetLayoutVariant.LARGE
+        bounds.heightClass <= WidgetHeightClass.COMPACT && bounds.widthClass == WidgetWidthClass.MEDIUM -> WidgetLayoutVariant.MEDIUM
+        bounds.widthClass >= WidgetWidthClass.EXTRA_WIDE -> WidgetLayoutVariant.FULL_WIDTH
+        else -> WidgetLayoutVariant.STANDARD
+    }
+    WidgetKind.HADITH -> when {
         bounds.heightClass <= WidgetHeightClass.COMPACT -> WidgetLayoutVariant.COMPACT
         bounds.heightClass == WidgetHeightClass.LARGE -> WidgetLayoutVariant.LARGE
         bounds.widthClass >= WidgetWidthClass.EXTRA_WIDE -> WidgetLayoutVariant.FULL_WIDTH
@@ -67,6 +74,12 @@ internal fun safeHadithExcerpt(text: String, limit: Int): Pair<String, Boolean> 
     if (text.length <= limit) return text to false
     val cut = text.take(limit).substringBeforeLast(' ').ifBlank { text.take(limit) }
     return "$cut… [Excerpt]" to true
+}
+
+internal fun safeAyahTranslation(text: String, limit: Int): Pair<String, Boolean> {
+    if (text.length <= limit) return text to false
+    val cut = text.take(limit).substringBeforeLast(' ').ifBlank { text.take(limit) }
+    return "$cut…" to true
 }
 
 enum class TimeOfDayVariant {
