@@ -258,34 +258,24 @@ internal object NiyyahWidgetUpdater {
             val palette = widgetPalette(state.themeMode)
             val ayah = state.ayah
             setTextColor(R.id.widget_label, palette.accent)
-            setTextColor(R.id.widget_ayah_arabic, palette.primary)
-            setTextColor(R.id.widget_reading_fallback, palette.primary)
+            setTextColor(R.id.widget_translation, palette.primary)
             setTextColor(R.id.widget_reference, if (compact) palette.secondary else palette.primary)
             setTextColor(R.id.widget_action, palette.accent)
-            setTextViewText(R.id.widget_reference, ayah?.reference ?: "Quran content unavailable")
             val fontScale = context.resources.configuration.fontScale
-            val arabicLimit = when {
-                compact -> textCapacity(bounds.widthDp, 24, 22, 2, fontScale)
-                expanded -> textCapacity(bounds.widthDp, 40, 30, 5, fontScale)
-                else -> textCapacity(bounds.widthDp, 32, 26, 3, fontScale)
+            val lines = when {
+                bounds.heightDp < 140 -> 4
+                bounds.heightDp < 210 -> 5
+                bounds.heightDp < 300 -> 8
+                else -> 10
             }
-            val showArabic = ayah != null && ayah.arabic.length <= arabicLimit
-            setViewVisibility(R.id.widget_ayah_arabic, if (showArabic) View.VISIBLE else View.GONE)
-            setViewVisibility(R.id.widget_reading_fallback, if (showArabic) View.GONE else View.VISIBLE)
-            if (showArabic) setTextViewText(R.id.widget_ayah_arabic, ayah.arabic)
-            if (!compact) {
-                setTextColor(R.id.widget_translation, palette.secondary)
-                val translation = ayah?.translation.orEmpty()
-                val translationLimit = if (expanded) {
-                    textCapacity(bounds.widthDp, 40, 16, 5, fontScale)
-                } else {
-                    textCapacity(bounds.widthDp, 32, 14, 3, fontScale)
-                }
-                setTextViewText(
-                    R.id.widget_translation,
-                    if (translation.length <= translationLimit) translation else "Open Niyyah to read the complete translation.",
-                )
-            }
+            val horizontalPadding = if (expanded) 40 else if (compact) 24 else 32
+            val textSize = if (expanded) 17 else if (compact) 14 else 15
+            val translationLimit = textCapacity(bounds.widthDp, horizontalPadding, textSize, lines, fontScale)
+            val translation = ayah?.let { safeAyahTranslation(it.translation, translationLimit).first }
+                ?: "Quran content unavailable."
+            setTextViewText(R.id.widget_translation, translation)
+            setTextViewText(R.id.widget_reference, ayah?.reference ?: "No cached Ayah")
+            setViewVisibility(R.id.widget_action, if (ayah == null) View.GONE else View.VISIBLE)
             setOnClickPendingIntent(R.id.widget_root, openApp(context, id, 30, ayah?.readerRoute()))
             setContentDescription(R.id.widget_root, ayah?.let { "Ayah of the Day. ${it.reference}. ${it.translation}" } ?: "Ayah of the Day unavailable.")
         }

@@ -71,10 +71,10 @@ layout.
    of combining unrelated extrema. `onAppWidgetOptionsChanged` renders the resized
    instance immediately.
 4. Render all religious and timing content with native RemoteViews-compatible text.
-   Compact Ayah layouts show the complete Arabic only when it fits a conservative
-   content budget; otherwise they show an explicit open-to-read fallback rather than
-   a clipped Quranic fragment. Long Hadith text is cut only at a word boundary and
-   marked `[Excerpt]`.
+   Ayah layouts prioritize the trusted translation at every supported size and use
+   an original-wording excerpt when the complete translation cannot fit. Arabic is
+   shown only in the in-app reader. Long Hadith text is cut only at a word boundary
+   and marked `[Excerpt]`.
 5. Use a `Chronometer` in the Next Prayer RemoteViews so the countdown advances in
    the launcher without per-second application work.
 6. Use one unique WorkManager refresh job. A 30-minute periodic job repairs stale

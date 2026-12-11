@@ -46,7 +46,7 @@ fun QuranReaderScreen(
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
 
-    LaunchedEffect(surahNumber) {
+    LaunchedEffect(surahNumber, initialAyah) {
         viewModel.load(surahNumber, initialAyah)
     }
 
@@ -152,6 +152,7 @@ fun QuranReaderScreen(
                         AyahCard(
                             surahNumber = surah.number,
                             ayah = ayah,
+                            isHighlighted = initialAyah != null && ayah.numberInSurah == state.initialAyah,
                             isBookmarked = ayah.numberInSurah in state.bookmarkedAyahs,
                             onBookmarkToggle = { viewModel.toggleAyahBookmark(ayah.numberInSurah) },
                         )
@@ -166,14 +167,21 @@ fun QuranReaderScreen(
 private fun AyahCard(
     surahNumber: Int,
     ayah: Ayah,
+    isHighlighted: Boolean,
     isBookmarked: Boolean,
     onBookmarkToggle: () -> Unit,
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(28.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isHighlighted) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+            else MaterialTheme.colorScheme.surface,
+        ),
+        border = BorderStroke(
+            1.dp,
+            if (isHighlighted) EmeraldPrimary.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outline,
+        ),
         elevation = CardDefaults.cardElevation(0.dp),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
