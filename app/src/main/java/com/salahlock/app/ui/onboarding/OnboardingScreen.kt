@@ -129,6 +129,18 @@ fun OnboardingScreen(onComplete: () -> Unit) {
         refreshPermissions("usageSettingsResult")
     }
 
+    if (step == 0) {
+        ImmersiveIntroduction(onNext = {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                !permissionState.notificationGranted) {
+                notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                step = 1
+            }
+        })
+        return
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
