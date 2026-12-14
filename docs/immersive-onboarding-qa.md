@@ -25,4 +25,12 @@ Use a disposable emulator or test device. Do not clear production prayer data.
 
 ## Known limitations
 
-Canvas illustrations are procedural 2.5D placeholders, not authored 3D models. Page motion is pager-driven parallax, not a continuous rendered 3D scene. System animation scale disables extra parallax and button-driven animated paging, not direct finger scrolling. Existing mandatory usage/overlay permission policy is preserved. No build, instrumentation, physical performance or visual acceptance evidence yet.
+V2 replaces flat placeholders with procedural 3D meshes, perspective projection, face depth sorting and directional shading. These are not artist-authored photorealistic assets; intersecting geometry may show painter-order artifacts. Page motion is pager-driven rotation and parallax, not seamless scene morphing. System animation scale disables extra parallax and button-driven animated paging, not direct finger scrolling. Existing mandatory usage/overlay permission policy is preserved. No build, instrumentation, physical performance or visual acceptance evidence yet.
+
+## V2 additional checks
+
+- [ ] All six mesh scenes render without clipping or depth artifacts.
+- [ ] Swipe in both directions rotates geometry smoothly.
+- [ ] Profile frame timing on a low-end device; software face sorting may be costly.
+- [ ] Review book representation and official brand mark against approved artwork.
+- [ ] Validate reduced motion, large text and nested scrolling.
