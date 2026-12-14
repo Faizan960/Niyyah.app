@@ -3,7 +3,6 @@ package com.salahlock.app.ui.onboarding
 import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.VerticalPager
@@ -15,18 +14,14 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.abs
-import kotlin.math.sin
 
 private val Forest = Color(0xFF0B1D16)
 private val Ivory = Color(0xFFF4F0E6)
@@ -62,7 +57,7 @@ internal fun ImmersiveIntroduction(onNext: () -> Unit) {
                 val fontScale = LocalDensity.current.fontScale
                 val stageHeight = maxHeight * if (fontScale > 1.3f) 0.30f else 0.48f
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = fontScale > 1.3f || maxHeight < 440.dp), verticalArrangement = Arrangement.Center) {
-                    SculpturalStage(page, offset, Modifier.fillMaxWidth().height(stageHeight).graphicsLayer { alpha = 1f - abs(offset) * .35f; scaleX = 1f - abs(offset) * .08f; scaleY = scaleX })
+                    MeshStage(page, offset, Modifier.fillMaxWidth().height(stageHeight).graphicsLayer { alpha = 1f - abs(offset) * .35f; scaleX = 1f - abs(offset) * .08f; scaleY = scaleX })
                     Spacer(Modifier.height(16.dp))
                     Text("0${page + 1} / ${chapter.name}", color = Sage, fontSize = 11.sp, letterSpacing = 2.sp)
                     Spacer(Modifier.height(12.dp))
@@ -90,63 +85,3 @@ internal fun ImmersiveIntroduction(onNext: () -> Unit) {
     }
 }
 
-// Offline procedural sculptural placeholders; replace with authored 3D assets after visual review.
-@Composable
-private fun SculpturalStage(page: Int, offset: Float, modifier: Modifier) {
-    Canvas(modifier) {
-        val u = minOf(size.width, size.height) / 300f
-        val center = Offset(size.width / 2, size.height / 2)
-        translate(center.x - 150*u, center.y - 150*u + offset*18*u) {
-            scale(u, u, pivot = Offset.Zero) {
-                drawOval(Color.Black.copy(alpha = .28f), Offset(65f, 254f), Size(170f, 19f))
-                when (page) {
-                    0, 5 -> {
-                        repeat(5) { i ->
-                            val x = 42f + i*15
-                            val top = 20f + i*17
-                            val path = Path().apply {
-                                moveTo(x, 250f); lineTo(x, 115f + i*4)
-                                quadraticBezierTo(x, top+40, 150f, top)
-                                quadraticBezierTo(300-x, top+40, 300-x, 115f+i*4)
-                                lineTo(300-x, 250f); close()
-                            }
-                            drawPath(path, Brush.horizontalGradient(listOf(Stone, if(i==4) Forest else Ivory, Sage), x, 300-x))
-                        }
-                        if(page==5) drawRect(Ivory.copy(alpha=.8f), Offset(119f,170f), Size(62f,80f))
-                    }
-                    1 -> {
-                        drawArc(Sage, 180f, 180f, false, Offset(28f,45f), Size(244f,220f), style=Stroke(2f))
-                        repeat(5) { i ->
-                            val x=28f+i*61
-                            val y=155f-110f*sin(i*Math.PI/4).toFloat()
-                            drawCircle(Brush.radialGradient(listOf(Ivory, Sage), Offset(x-4,y-4), 17f), 14f, Offset(x,y))
-                        }
-                    }
-                    2 -> {
-                        drawRoundRect(Brush.horizontalGradient(listOf(Sage, Ivory, Stone)), Offset(91f,30f), Size(118f,220f), cornerRadius=androidx.compose.ui.geometry.CornerRadius(20f))
-                        drawRoundRect(Forest, Offset(99f,39f), Size(102f,202f), cornerRadius=androidx.compose.ui.geometry.CornerRadius(15f))
-                        drawArc(Ivory,180f,180f,false,Offset(132f,103f),Size(36f,40f),style=Stroke(5f))
-                        drawRoundRect(Ivory,Offset(123f,125f),Size(54f,44f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(6f))
-                    }
-                    3 -> {
-                        rotate(-12f, Offset(150f,150f)) {
-                            drawRoundRect(Stone,Offset(77f,57f),Size(146f,190f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(5f))
-                            drawRoundRect(Brush.horizontalGradient(listOf(Forest,Sage,Forest)),Offset(68f,48f),Size(146f,184f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(5f))
-                            drawRect(Ivory.copy(alpha=.65f),Offset(80f,60f),Size(122f,160f),style=Stroke(1f))
-                            drawCircle(Ivory,25f,Offset(141f,140f),style=Stroke(2f))
-                        }
-                    }
-                    4 -> {
-                        repeat(48) { i ->
-                            val x=38f+(i%8)*29
-                            val y=55f+(i/8)*30
-                            val h=4f+(i*7%12)*(1f-abs(offset))
-                            drawRoundRect(Forest,Offset(x,y+5),Size(23f,24f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(3f))
-                            drawRoundRect(Brush.verticalGradient(listOf(if(i%3==0) Ivory else Sage,Stone),y-h,y+24),Offset(x,y-h),Size(23f,24f),cornerRadius=androidx.compose.ui.geometry.CornerRadius(3f))
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
