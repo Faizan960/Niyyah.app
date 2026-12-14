@@ -15,6 +15,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -50,15 +52,17 @@ internal fun ImmersiveIntroduction(onNext: () -> Unit) {
             val chapter = chapters[page]
             val offset = (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
             BoxWithConstraints(Modifier.fillMaxSize()) {
-                val stageHeight = maxHeight * 0.48f
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
-                    SculpturalStage(page, offset, Modifier.fillMaxWidth().height(stageHeight))
+                val fontScale = LocalDensity.current.fontScale
+                val stageHeight = maxHeight * if (fontScale > 1.3f) 0.30f else 0.48f
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState(), enabled = fontScale > 1.3f || maxHeight < 440.dp), verticalArrangement = Arrangement.Center) {
+                    SculpturalStage(page, offset, Modifier.fillMaxWidth().height(stageHeight).graphicsLayer { alpha = 1f - abs(offset) * .35f; scaleX = 1f - abs(offset) * .08f; scaleY = scaleX })
                     Spacer(Modifier.height(16.dp))
                     Text("0${page + 1} / ${chapter.name}", color = Sage, fontSize = 11.sp, letterSpacing = 2.sp)
                     Spacer(Modifier.height(12.dp))
-                    Text(chapter.title, color = Ivory, fontFamily = FontFamily.Serif, fontSize = 36.sp, lineHeight = 40.sp)
+                    Text(chapter.title, color = Ivory, fontFamily = FontFamily.Serif, fontSize = if (maxHeight < 440.dp) 28.sp else 36.sp, lineHeight = if (maxHeight < 440.dp) 32.sp else 40.sp)
                     Spacer(Modifier.height(12.dp))
                     Text(chapter.body, color = Sage, fontSize = 16.sp, lineHeight = 23.sp)
+                    if (page == 5) Text("بسم الله الرحمن الرحيم", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 22.sp, modifier = Modifier.padding(top = 12.dp))
                 }
             }
         }
