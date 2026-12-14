@@ -1,5 +1,8 @@
 package com.salahlock.app.ui.onboarding
 
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -43,6 +46,10 @@ private val chapters = listOf(
 internal fun ImmersiveIntroduction(onNext: () -> Unit) {
     val pager = rememberPagerState(pageCount = { chapters.size })
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val reduceMotion = remember(context) { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+    fun goTo(page: Int) { scope.launch { if (reduceMotion) pager.scrollToPage(page) else pager.animateScrollToPage(page) } }
+    BackHandler(enabled = pager.currentPage > 0) { goTo((pager.currentPage - 1).coerceAtLeast(0)) }
     Column(Modifier.fillMaxSize().background(Forest).windowInsetsPadding(WindowInsets.systemBars).padding(horizontal = 24.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
             Text("niyyah.", color = Ivory, fontFamily = FontFamily.Serif, fontSize = 25.sp)
@@ -50,7 +57,7 @@ internal fun ImmersiveIntroduction(onNext: () -> Unit) {
         }
         VerticalPager(state = pager, modifier = Modifier.weight(1f)) { page ->
             val chapter = chapters[page]
-            val offset = (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
+            val offset = if (reduceMotion) 0f else (pager.currentPage - page + pager.currentPageOffsetFraction).coerceIn(-1f, 1f)
             BoxWithConstraints(Modifier.fillMaxSize()) {
                 val fontScale = LocalDensity.current.fontScale
                 val stageHeight = maxHeight * if (fontScale > 1.3f) 0.30f else 0.48f
@@ -72,10 +79,10 @@ internal fun ImmersiveIntroduction(onNext: () -> Unit) {
             }
         }
         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (pager.currentPage > 0) TextButton(onClick = { scope.launch { pager.animateScrollToPage((pager.currentPage - 1).coerceAtLeast(0)) } }) { Text("Back", color = Ivory) }
+            if (pager.currentPage > 0) TextButton(onClick = { goTo((pager.currentPage - 1).coerceAtLeast(0)) }) { Text("Back", color = Ivory) }
             Button(onClick = {
                 if (pager.currentPage == chapters.lastIndex) onNext()
-                else scope.launch { pager.animateScrollToPage((pager.currentPage + 1).coerceAtMost(chapters.lastIndex)) }
+                else goTo((pager.currentPage + 1).coerceAtMost(chapters.lastIndex))
             }, modifier = Modifier.weight(1f).heightIn(min = 52.dp), colors = ButtonDefaults.buttonColors(containerColor = Ivory, contentColor = Forest)) {
                 Text(if (pager.currentPage == chapters.lastIndex) "Begin my journey" else "Continue")
             }
